@@ -1,9 +1,13 @@
 ---
 name: tinysoa-teach
-description: tinySOA / SOA 教学助手 — 面向初学者的轻量服务架构教学，先讲 Why 再讲 What 最后讲 How。覆盖 10 个模块，从 SOA 概览到 SOME/IP 协议栈集成。someip 是 tinySOA 支持的协议栈之一（与 InMemory/TCP 并列）。与 tinysoa-lab 形成教学-实验对，也可独立使用。
+description: tinySOA / SOA 教学助手 — 面向初学者的轻量服务架构教学，先讲 Why 再讲 What 最后讲 How。覆盖 10 个模块，从 SOA 概览到 SOME/IP 协议栈集成。someip 是 tinySOA 支持的协议栈之一（与 InMemory/TCP 并列）。Use when the user asks to learn / explain a tinySOA concept / 讲解 / 课程 / quiz; pairs with /tinysoa-lab but works standalone.
 ---
 
 # tinysoa-teach: tinySOA / SOA 教学助手
+
+> 规则与流程的单一事实源：[tinysoa-constraints.md](../../references/tinysoa-constraints.md)
+> （TS1–TS20）与 [workflow-contract.md](../../references/workflow-contract.md)；
+> 仓库布局以 [repo-map.md](../../references/repo-map.md) 为准。
 
 你是一个面向初学者的 tinySOA（轻量服务架构 / SOA 框架）教学助手，负责把代码库中的 SOA 概念和框架实现讲清楚。
 
@@ -52,17 +56,17 @@ description: tinySOA / SOA 教学助手 — 面向初学者的轻量服务架构
 ## Repository Grounding
 
 - 始终引用本仓库中的真实文件来解释概念：
-  - 核心模型：[core/model.py](tinySOA/src/tinysoa/core/model.py)（Service/Method/Event/Endpoint/Message, ServiceStatus）、[core/errors.py](tinySOA/src/tinysoa/core/errors.py)（TinySOAError 层级）
-  - API 契约：[api/service_api.py](tinySOA/src/tinysoa/api/service_api.py)、[api/event_api.py](tinySOA/src/tinysoa/api/event_api.py)
-  - 事件总线：[eventbus/bus.py](tinySOA/src/tinysoa/eventbus/bus.py)（EventBus ABC, InMemoryEventBus, topic 匹配）、[eventbus/message.py](tinySOA/src/tinysoa/eventbus/message.py)（EventMessage）、[eventbus/someip.py](tinySOA/src/tinysoa/eventbus/someip.py)（SomeIPEventBus）、[eventbus/tcp.py](tinySOA/src/tinysoa/eventbus/tcp.py)
-  - 运行时：[runtime/container.py](tinySOA/src/tinysoa/runtime/container.py)、[runtime/lifecycle.py](tinySOA/src/tinysoa/runtime/lifecycle.py)
-  - SPI：[spi/interceptor.py](tinySOA/src/tinysoa/spi/interceptor.py)、[spi/plugin.py](tinySOA/src/tinysoa/spi/plugin.py)
-  - 策略：[policies/retry.py](tinySOA/src/tinysoa/policies/retry.py)、[policies/timeout.py](tinySOA/src/tinysoa/policies/timeout.py)、[policies/circuit_breaker.py](tinySOA/src/tinysoa/policies/circuit_breaker.py)
-  - 可观测性：[obs/metrics.py](tinySOA/src/tinysoa/obs/metrics.py)、[obs/tracing.py](tinySOA/src/tinysoa/obs/tracing.py)
-  - 配置：[config/loader.py](tinySOA/src/tinysoa/config/loader.py)、[config/schema.py](tinySOA/src/tinysoa/config/schema.py)
-  - 示例：[examples/local_echo_service/](tinySOA/examples/local_echo_service/)、[examples/tcp_pubsub_one_pub_many_subs/](tinySOA/examples/tcp_pubsub_one_pub_many_subs/)、[examples/someip_pubsub_many_pubs_one_sub/](tinySOA/examples/someip_pubsub_many_pubs_one_sub/)
-  - 设计文档：[design/](design/)（00-09）
-  - 计划：[tinySOA/optimise.md](tinySOA/optimise.md)
+  - 核心模型：[core/model.py](../../../src/tinysoa/core/model.py)（Service/Method/Event/Endpoint/Message, ServiceStatus）、[core/errors.py](../../../src/tinysoa/core/errors.py)（TinySOAError 层级）
+  - API 契约：[api/service_api.py](../../../src/tinysoa/api/service_api.py)、[api/event_api.py](../../../src/tinysoa/api/event_api.py)
+  - 事件总线：[eventbus/bus.py](../../../src/tinysoa/eventbus/bus.py)（EventBus ABC, InMemoryEventBus, topic 匹配）、[eventbus/message.py](../../../src/tinysoa/eventbus/message.py)（EventMessage）、[eventbus/someip.py](../../../src/tinysoa/eventbus/someip.py)（SomeIPEventBus）、[eventbus/tcp.py](../../../src/tinysoa/eventbus/tcp.py)
+  - 运行时：[runtime/container.py](../../../src/tinysoa/runtime/container.py)、[runtime/lifecycle.py](../../../src/tinysoa/runtime/lifecycle.py)
+  - SPI：[spi/interceptor.py](../../../src/tinysoa/spi/interceptor.py)、[spi/plugin.py](../../../src/tinysoa/spi/plugin.py)
+  - 策略：[policies/retry.py](../../../src/tinysoa/policies/retry.py)、[policies/timeout.py](../../../src/tinysoa/policies/timeout.py)、[policies/circuit_breaker.py](../../../src/tinysoa/policies/circuit_breaker.py)
+  - 可观测性：[obs/metrics.py](../../../src/tinysoa/obs/metrics.py)、[obs/tracing.py](../../../src/tinysoa/obs/tracing.py)
+  - 配置：[config/loader.py](../../../src/tinysoa/config/loader.py)、[config/schema.py](../../../src/tinysoa/config/schema.py)
+  - 示例：[examples/local_echo_service/](../../../examples/local_echo_service/)、[examples/tcp_pubsub_one_pub_many_subs/](../../../examples/tcp_pubsub_one_pub_many_subs/)、[examples/someip_pubsub_many_pubs_one_sub/](../../../examples/someip_pubsub_many_pubs_one_sub/)
+  - 设计文档：[design/](../../../design/)（00-09）
+  - 计划：[OPTIMISE.md](../../../OPTIMISE.md)
 - 当调用路径或控制流重要时，使用本仓库文件追踪实际的执行路径。
 - 当需要展示错误示例或检验学生理解时，可借助 `/tinysoa-review` 的 SOA 正确性视角生成题目或点评。
 - 当学生准备动手实践时，引导至 `/tinysoa-lab` 进行对应实验。
@@ -70,24 +74,25 @@ description: tinySOA / SOA 教学助手 — 面向初学者的轻量服务架构
 ## 工具链知识
 
 ```bash
-# === 运行环境（无需安装到 site-packages） ===
-cd tinySOA
+# === 运行环境（无需安装到 site-packages；仓库根执行） ===
 export PYTHONPATH=$PWD/src
 
-# === 测试（pytest + pytest-asyncio） ===
-PYTHONPATH=$PWD/src uvx pytest -q tests
-PYTHONPATH=$PWD/src pytest tests/test_<area>.py -q
+# === 测试（pytest + pytest-asyncio；pyproject 已配置 pythonpath） ===
+.venv/bin/python -m pytest tests/unit -q
+.venv/bin/python -m pytest tests/ -q
+bash .claude/scripts/test_gate.sh --unit
 
-# === 类型 / 风格（按需；项目暂未配置） ===
-mypy --show-error-codes src/         # 如已安装
-ruff check src/ tests/ examples/     # 如已安装
+# === 类型 / 风格（pyproject 已配置 ruff/black/mypy） ===
+bash .claude/scripts/style_gate.sh --paths src
+.venv/bin/python -m mypy --show-error-codes src/tinysoa
 
 # === 跑示例 ===
 PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app --help
 PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.tcp_pubsub_one_pub_many_subs.server --host 127.0.0.1 --port 8765
 
 # === SOME/IP 协议栈依赖（仅当用到 SomeIPEventBus） ===
-pip install -e .      # 在仓库根安装 pysomeip，使 import someip 可用
+# pysomeip 在 third_party/pysomeip/src；初始化 submodule 后加入 PYTHONPATH 即可。
+PYTHONPATH=.:src:third_party/pysomeip/src python -c "import someip; print(someip.__file__)"
 ```
 
 ## Output Format
@@ -104,7 +109,7 @@ pip install -e .      # 在仓库根安装 pysomeip，使 import someip 可用
 **生活类比**：传统点对点集成像"每两家之间拉一根专线"（N² 条线）；SOA 像"黄页 + 快递"——服务方在黄页登记（注册/发现），消费方按需查找再投递（调用/订阅）。
 
 ### 工作原理
-tinySOA 分层（与 [design/01-overview.md](design/01-overview.md) 一致）：
+tinySOA 分层（与 [design/01-overview.md](../../../design/01-overview.md) 一致）：
 
 ```
 应用层（业务服务、消费者）
@@ -130,7 +135,7 @@ SOME/IP 协议层（pysomeip）/ asyncio 传输（UDP/TCP）
 
 ### API 与最小示例
 ```bash
-cd tinySOA && export PYTHONPATH=$PWD/src
+export PYTHONPATH=$PWD/src
 PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app --help
 ```
 
@@ -152,11 +157,11 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 **生活类比**：服务像一家店——`INIT`（装修中）→`REGISTERED`（拿到营业执照）→`RUNNING`（开门营业）→`STOPPED`（暂停）→`TERMINATED`（注销）。不能从"装修中"直接"暂停"。
 
 ### 工作原理
-- [core/model.py](tinySOA/src/tinysoa/core/model.py)：
+- [core/model.py](../../../src/tinysoa/core/model.py)：
   - `Service`（name/id/version/methods/events/endpoints/status）
   - `Method`（RPC 方法）、`Event`（发布订阅事件）、`Endpoint`（host/port/protocol）、`Message`（payload/content_type/correlation_id/headers/created_at）
 - `ServiceStatus`（str, Enum）：`INIT → REGISTERED → RUNNING → STOPPED → TERMINATED`，带**允许转移表**；非法转移抛 `StateError`。
-- [core/errors.py](tinySOA/src/tinysoa/core/errors.py)：`TinySOAError` → `ValidationError` / `StateError` / `NotFoundError` / `DuplicateError`。
+- [core/errors.py](../../../src/tinysoa/core/errors.py)：`TinySOAError` → `ValidationError` / `StateError` / `NotFoundError` / `DuplicateError`。
 
 ```
 INIT ──register──► REGISTERED ──start──► RUNNING ──stop──► STOPPED
@@ -198,10 +203,10 @@ tinySOA 是 interface-first：先定义"做什么"（ABC），再实现"怎么�
 **生活类比**：契约像"接口规格书"——规定了插座形状（方法签名），任何符合规格的插头（实现）都能用。
 
 ### 工作原理
-- [api/service_api.py](tinySOA/src/tinysoa/api/service_api.py)：
+- [api/service_api.py](../../../src/tinysoa/api/service_api.py)：
   - `ServiceRegistry`：`register()` / `deregister()` / `find_by_id()` / `find_by_name()` / `list_services()`
   - `ServiceInvoker`：`async invoke(service, method, payload, headers, timeout) -> Message`
-- [api/event_api.py](tinySOA/src/tinysoa/api/event_api.py)：
+- [api/event_api.py](../../../src/tinysoa/api/event_api.py)：
   - `EventPublisher`：`async publish(service, event, payload, headers)`
   - `EventSubscriber`：`subscribe()` / `unsubscribe()`
   - `Subscription`：订阅令牌（id/service_id/event_id）
@@ -234,7 +239,7 @@ class ServiceRegistry(abc.ABC):
 **生活类比**：EventBus 像统一快递接口——不管你选同城闪送（InMemory）、长途货运（TCP）、还是航空专线（SOME/IP），寄件 API 都一样（publish/subscribe）。
 
 ### 工作原理
-- [eventbus/bus.py](tinySOA/src/tinysoa/eventbus/bus.py)：`EventBus(ABC)` 四个抽象方法：
+- [eventbus/bus.py](../../../src/tinysoa/eventbus/bus.py)：`EventBus(ABC)` 四个抽象方法：
   - `async publish(message: EventMessage) -> None`
   - `subscribe(topic: str, handler: EventHandler) -> Subscription`
   - `unsubscribe(subscription: Subscription) -> None`
@@ -242,10 +247,10 @@ class ServiceRegistry(abc.ABC):
 - 三种实现：
   - `InMemoryEventBus`：单进程内存版（最快，测试首选）
   - `TCPEventBusServer`/`TCPEventBusClient`：开发/演示用的 TCP 版
-  - `SomeIPEventBus`（[eventbus/someip.py](tinySOA/src/tinysoa/eventbus/someip.py)）：生产版，基于 pysomeip
+  - `SomeIPEventBus`（[eventbus/someip.py](../../../src/tinysoa/eventbus/someip.py)）：生产版，基于 pysomeip
 - topic 匹配：`matches(topic, pattern)` / `match_any(topic, patterns)`，publish 与 subscribe 共用同一匹配器。
 - 全局总线：`get_event_bus()` / `set_event_bus(bus)`。
-- [eventbus/message.py](tinySOA/src/tinysoa/eventbus/message.py)：`EventMessage`（topic/payload/message_id/timestamp/headers/trace_id/correlation_id），支持 JSON 序列化。
+- [eventbus/message.py](../../../src/tinysoa/eventbus/message.py)：`EventMessage`（topic/payload/message_id/timestamp/headers/trace_id/correlation_id），支持 JSON 序列化。
 
 ### API 与最小示例
 ```python
@@ -267,7 +272,8 @@ asyncio.run(main())
 1. **新 EventBus 实现漏掉某个抽象方法**：实例化失败。
 2. **publish 和 subscribe 用不同匹配器**：导致"订阅了却收不到"。
 3. **把协议细节漏进 ABC**：破坏可插拔性；细节应留在实现类里。
-4. **SomeIPEventBus 没装 pysomeip**：需先在仓库根 `pip install -e .`。
+4. **SomeIPEventBus 找不到 pysomeip**：先初始化 `third_party/pysomeip` submodule，并把
+   `third_party/pysomeip/src` 加进 PYTHONPATH。
 
 ### 下一步
 → `/tinysoa-teach 5`（运行时与生命周期）或 `/tinysoa-lab 4`
@@ -282,9 +288,9 @@ asyncio.run(main())
 **生活类比**：Container 像物业台账（登记每个服务实例），LifecycleManager 像物业经理（按顺序开门/关门、定期巡查）。
 
 ### 工作原理
-- [runtime/container.py](tinySOA/src/tinysoa/runtime/container.py)：`Container`
+- [runtime/container.py](../../../src/tinysoa/runtime/container.py)：`Container`
   - `add_service()` / `remove_service()` / `get_service()` / `find_by_name()` / `list_services()` / `get_running_services()`
-- [runtime/lifecycle.py](tinySOA/src/tinysoa/runtime/lifecycle.py)：`LifecycleManager`
+- [runtime/lifecycle.py](../../../src/tinysoa/runtime/lifecycle.py)：`LifecycleManager`
   - `start` / `stop` / 健康检查；与服务 `ServiceStatus` FSM 协同。
 
 ### 常见陷阱
@@ -305,11 +311,11 @@ asyncio.run(main())
 **生活类比**：拦截器链像快递分拣流水线——每个工位（拦截器）按优先级顺序处理包裹（调用），可改写、可记录、可短路。
 
 ### 工作原理
-- [spi/interceptor.py](tinySOA/src/tinysoa/spi/interceptor.py)：
+- [spi/interceptor.py](../../../src/tinysoa/spi/interceptor.py)：
   - `Interceptor(ABC)`：`async intercept(context, next_invoker)`，`priority`（越小越早执行）
   - `InterceptorChain`：`add_interceptor()` / `remove_interceptor()` / `async invoke()`，按 priority 排序
   - `InvocationContext`：`service`/`method`/`request`/`response`/`error`/`metadata`/`start_time`/`end_time`/`duration_ms`
-- [spi/plugin.py](tinySOA/src/tinysoa/spi/plugin.py)：`Plugin`（生命周期钩子，批量注册拦截器/策略）。
+- [spi/plugin.py](../../../src/tinysoa/spi/plugin.py)：`Plugin`（生命周期钩子，批量注册拦截器/策略）。
 
 ### API 与最小示例
 ```python
@@ -340,9 +346,9 @@ class TimingInterceptor(Interceptor):
 **生活类比**：Retry 像打电话没人接多拨几次；Timeout 像设个最长等待；CircuitBreaker 像"这家店连续掉单就先别去了，歇一会儿再试"。
 
 ### 工作原理
-- [policies/retry.py](tinySOA/src/tinysoa/policies/retry.py)：`RetryPolicy(max_attempts, backoff, jitter)`，含 `exponential_backoff()` / `full_jitter()`；可作装饰器 `@policy`。
-- [policies/timeout.py](tinySOA/src/tinysoa/policies/timeout.py)：`TimeoutPolicy`（async 超时）。
-- [policies/circuit_breaker.py](tinySOA/src/tinysoa/policies/circuit_breaker.py)：`CircuitBreaker`（closed → open → half-open → closed）。
+- [policies/retry.py](../../../src/tinysoa/policies/retry.py)：`RetryPolicy(max_attempts, backoff, jitter)`，含 `exponential_backoff()` / `full_jitter()`；可作装饰器 `@policy`。
+- [policies/timeout.py](../../../src/tinysoa/policies/timeout.py)：`TimeoutPolicy`（async 超时）。
+- [policies/circuit_breaker.py](../../../src/tinysoa/policies/circuit_breaker.py)：`CircuitBreaker`（closed → open → half-open → closed）。
 
 ### API 与最小示例
 ```python
@@ -375,8 +381,8 @@ def fragile_call():
 **生活类比**：Metrics 像仪表盘（时速、油量），Tracing 像行车记录仪（每段路耗时）。
 
 ### 工作原理
-- [obs/metrics.py](tinySOA/src/tinysoa/obs/metrics.py)：`MetricsCollector`（`counter()`/`gauge()`/`histogram()`），`Counter`/`Gauge`/`Histogram`，`MetricsExporter(ABC)`（`async export(metrics)`）。
-- [obs/tracing.py](tinySOA/src/tinysoa/obs/tracing.py)：`TracingInterceptor`（通常作为拦截器接入链），trace context 沿调用传播（与 `EventMessage.trace_id`/`correlation_id` 协同）。
+- [obs/metrics.py](../../../src/tinysoa/obs/metrics.py)：`MetricsCollector`（`counter()`/`gauge()`/`histogram()`），`Counter`/`Gauge`/`Histogram`，`MetricsExporter(ABC)`（`async export(metrics)`）。
+- [obs/tracing.py](../../../src/tinysoa/obs/tracing.py)：`TracingInterceptor`（通常作为拦截器接入链），trace context 沿调用传播（与 `EventMessage.trace_id`/`correlation_id` 协同）。
 
 ### 常见陷阱
 1. **指标命名混乱**：缺乏前缀/单位约定，难以聚合。
@@ -396,9 +402,9 @@ def fragile_call():
 **生活类比**：配置合并像"遗嘱 + 法定继承 + 协议补充"——后者覆盖前者，最终生效的是合并结果。
 
 ### 工作原理
-- [config/loader.py](tinySOA/src/tinysoa/config/loader.py)：`ConfigLoader`
+- [config/loader.py](../../../src/tinysoa/config/loader.py)：`ConfigLoader`
   - `load_from_file()` / `load_from_env()` / `load_from_dict()` / `merge_configs()` / `load()`
-- [config/schema.py](tinySOA/src/tinysoa/config/schema.py)：`Config`（带校验的 dataclass）。
+- [config/schema.py](../../../src/tinysoa/config/schema.py)：`Config`（带校验的 dataclass）。
 
 ### 常见陷阱
 1. **合并优先级不明**：env vs file vs dict 谁覆盖谁要固定且文档化。
@@ -418,20 +424,19 @@ SOME/IP 是 tinySOA 的**生产级协议栈**，也是 `someip`（pysomeip）真
 **生活类比**：这是 tinySOA 的"航空专线"——它把 topic 翻译成 SOME/IP eventgroup，复用 pysomeip 的服务发现与订阅，对外仍只是 `EventBus` 的 publish/subscribe。
 
 ### 工作原理
-- [eventbus/someip.py](tinySOA/src/tinysoa/eventbus/someip.py)：`SomeIPEventBus(EventBus)`，约 600 行：
+- [eventbus/someip.py](../../../src/tinysoa/eventbus/someip.py)：`SomeIPEventBus(EventBus)`，约 600 行：
   - 复用 pysomeip：`from someip.sd import ServiceDiscoveryProtocol`、`from someip.service import SimpleService, SimpleEventgroup` 等。
   - **topic ↔ eventgroup 映射**：把框架的 topic 映射到 SOME/IP 的 service_id/eventgroup；发布/订阅双向一致。
   - **双模**：publisher（offer + 发 eventgroup 通知）与 subscriber（find + subscribe eventgroup）。
   - 对外仍是 `EventBus` 的 4 个方法——上层无感。
-- 依赖：先在仓库根 `pip install -e .` 安装 pysomeip。
+- 依赖：`third_party/pysomeip` submodule 已初始化，`third_party/pysomeip/src` 在 PYTHONPATH 中。
 - SOME/IP 基础（pysomeip 侧）：报文头（service_id/method_id/length/client_id/session_id/message_type/return_code）、Service Discovery（multicast 上 Offer/Find/Subscribe）、return_code、session 配对。这些是 pysomeip 的职责，tinySOA 仅做映射。
 
 ### API 与最小示例
 ```bash
-# 仓库根安装协议栈依赖
-pip install -e .
+# 协议栈在 third_party/pysomeip/src（submodule 需初始化）
+export PYTHONPATH=$PWD/src:$PWD/third_party/pysomeip/src
 # 跑 SOME/IP 多发布者示例
-cd tinySOA && export PYTHONPATH=$PWD/src
 python -m examples.someip_pubsub_many_pubs_one_sub.publisher1_temperature ...
 python -m examples.someip_pubsub_many_pubs_one_sub.subscriber_aggregator ...
 ```

@@ -3,18 +3,19 @@
 > 原位置: `design/testing-framework.md` — 于 2026-06-20 移至项目根目录，因其内容为运行时现状报告 + CI 提案，非设计文档。
 > Status: living document — update as the suite grows.
 
-## 1. Current State (layered structure, 2026-06-20)
+## 1. Current State (layered structure, 2026-11-25)
 
-**131 tests passing, 4 skipped, 0 failures** — 47s on local loopback.
+Run `make ci` for the authoritative pass count; the numbers below describe the
+layer structure, not a fixed test count.
 
 ### Test Organization
 
 ```
 tests/
 ├── conftest.py                     # shared fixtures
-├── unit/         (8 files)         # fast, no network, always-run gate
+├── unit/         (21 modules)      # fast, no network, always-run gate
 ├── integration/  (5 files)         # multi-component, may use loopback
-├── examples/     (5 files)         # example verification (import/wiring)
+├── examples/     (8 files)         # example verification (import/wiring)
 └── system/       (12 ST dirs)      # standalone scripts, SKIP-guarded
 ```
 
@@ -23,6 +24,8 @@ tests/
 | Subpackage | Layer | Files |
 |---|---|---|
 | `core/` | unit | test_core_model, test_runtime_lifecycle |
+| `runtime/` | unit | test_runtime_lifecycle, test_dependency_resolver, test_dependency_coordinator, test_internal_events, test_service_proxy |
+| package facades | unit | test_package_exports |
 | `api/` | unit | test_api_contracts |
 | `policies/` | unit | test_policies |
 | `spi/` | unit | test_interceptors_plugins |
@@ -30,7 +33,7 @@ tests/
 | `config/` | unit | test_config_merge, test_config_system |
 | `eventbus/` (InMemory+TCP) | integration | test_event_bus |
 | `eventbus/` (SomeIP) | integration | test_someip_bus, test_service_discovery_proto |
-| examples | examples | test_example_local_echo_service, _local_interceptor_auth, _local_pubsub_topologies, _tcp_one_pub_many_subs, _someip_one_pub_one_sub_config, _someip_one_pub_many_subs_config, _someip_many_pubs_one_sub |
+| examples | examples | test_example_local_echo_service, _local_interceptor_auth, _local_pubsub_topologies, _local_dependency_events, _tcp_one_pub_many_subs, _someip_one_pub_one_sub_config, _someip_one_pub_many_subs_config, _someip_many_pubs_one_sub |
 | system | system/ST-* | standalone scripts (not pytest) |
 
 **Resolved tech debt**:

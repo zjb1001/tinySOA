@@ -42,6 +42,21 @@ bash scripts/ci.sh --coverage
 - `PYTHON`：解释器，默认 `.venv/bin/python`，否则 `python3`。
 - `CI_ROOT`：要测试的仓库根目录，默认脚本上一级。
 
+## Agent 门禁脚本（`.claude/scripts/`）
+
+Agent 工作流使用同一套确定性门禁，避免模型手写扫描：
+
+| 脚本 | 作用 | 典型用法 |
+|---|---|---|
+| `style_gate.sh` | ruff + black + mypy + 新增行扫描，按 TS id 报错 | `bash .claude/scripts/style_gate.sh --paths src/tinysoa` |
+| `test_gate.sh` | pytest 分层门（unit/integration/examples/all） | `bash .claude/scripts/test_gate.sh --unit` |
+| `check_docs.sh` | markdown 链接、示例清单、必需文档 | `bash .claude/scripts/check_docs.sh` |
+| `check_skills.sh` | skill/agent 单一事实源与引用完整性 | `bash .claude/scripts/check_skills.sh` |
+| `gate_selftest.sh` | 门禁自身的有标注种子用例 | `bash .claude/scripts/gate_selftest.sh` |
+
+规则定义见 `.claude/references/tinysoa-constraints.md`（TS1–TS20），阶段顺序与循环预算见
+`.claude/references/workflow-contract.md`。
+
 ## 安装开发工具
 
 ```bash

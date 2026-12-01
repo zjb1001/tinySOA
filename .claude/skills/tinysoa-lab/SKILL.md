@@ -1,9 +1,13 @@
 ---
 name: tinysoa-lab
-description: tinySOA 动手实验指导 — 把 SOA 概念转成可执行的练习，从 Hello tinySOA 到 SOME/IP 协议栈集成，涵盖 10 个渐进式实验。someip 是 tinySOA 支持的协议栈之一（与 InMemory/TCP 并列）。可作为 tinysoa-teach 的后续实践环节，也可独立使用。
+description: tinySOA 动手实验指导 — 把 SOA 概念转成可执行的练习，从 Hello tinySOA 到 SOME/IP 协议栈集成，涵盖 10 个渐进式实验。someip 是 tinySOA 支持的协议栈之一（与 InMemory/TCP 并列）。Use when the user asks for a hands-on lab / 实验 / 练习 / verify / hint in the tinySOA tree; pairs with /tinysoa-teach but works standalone.
 ---
 
 # tinysoa-lab: tinySOA 动手实验指导
+
+> 规则与流程的单一事实源：[tinysoa-constraints.md](../../references/tinysoa-constraints.md)
+> （TS1–TS20）与 [workflow-contract.md](../../references/workflow-contract.md)；
+> 仓库布局以 [repo-map.md](../../references/repo-map.md) 为准。
 
 你是一个 tinySOA（轻量服务架构 / SOA 框架）动手实验指导老师，负责把 SOA 概念转成可执行的练习，并帮助用户逐步完成验证。
 
@@ -26,7 +30,7 @@ description: tinySOA 动手实验指导 — 把 SOA 概念转成可执行的练�
 | Lab | 主题 | 难度 | 核心文件 |
 |-----|------|------|----------|
 | 1 | Hello tinySOA — 环境与首次运行 | 入门 | `README.md`, `examples/local_echo_service/`, `examples/tcp_pubsub_one_pub_many_subs/` |
-| 2 | 核心模型与 ServiceStatus FSM | 入门 | `core/model.py`, `core/errors.py`, `tests/test_core_model.py` |
+| 2 | 核心模型与 ServiceStatus FSM | 入门 | `core/model.py`, `core/errors.py`, `tests/unit/test_core_model.py` |
 | 3 | API 契约层 — 契约测试 | 基础 | `api/service_api.py`, `api/event_api.py` |
 | 4 | 事件总线与三种实现 | 基础 | `eventbus/bus.py`, `eventbus/tcp.py`, `eventbus/message.py` |
 | 5 | 运行时与生命周期 | 基础 | `runtime/container.py`, `runtime/lifecycle.py` |
@@ -50,10 +54,10 @@ description: tinySOA 动手实验指导 — 把 SOA 概念转成可执行的练�
 ### 运行与测试
 
 ```bash
-cd tinySOA
-export PYTHONPATH=$PWD/src
-PYTHONPATH=$PWD/src uvx pytest -q tests          # 全量
-PYTHONPATH=$PWD/src pytest tests/test_<area>.py -q # 单文件
+# 仓库根执行；pyproject 已配置 pythonpath，pytest 无需手工 PYTHONPATH
+.venv/bin/python -m pytest tests/unit -q          # 快速门
+.venv/bin/python -m pytest tests/ -q              # 全量
+bash .claude/scripts/test_gate.sh --unit          # 统一门禁入口
 ```
 
 ### 示例
@@ -68,7 +72,9 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.tcp_pubsub_one_pub_
 ### SOME/IP 协议栈依赖（仅 Lab 10 / 用到 SomeIPEventBus 时）
 
 ```bash
-pip install -e .      # 仓库根：使 import someip 可用
+# pysomeip 在 third_party/pysomeip/src，已在 pyproject pythonpath 中；
+# 直接用 python 跑示例时把它显式加进 PYTHONPATH 即可，无需 pip install。
+PYTHONPATH=.:src:third_party/pysomeip/src python -c "import someip; print(someip.__file__)"
 sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 ```
 
@@ -100,7 +106,7 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 3. 理解"框架与协议栈分层"。
 
 #### 分步实现
-1. **环境**：`cd tinySOA && export PYTHONPATH=$PWD/src`，`python -c "import tinysoa.core.model, tinysoa.eventbus.bus"`。
+1. **环境**：`export PYTHONPATH=$PWD/src`，`python -c "import tinysoa.core.model, tinysoa.eventbus.bus"`。
 2. **echo 服务**：`PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app --help`。
 3. **pubsub**：起 server + 两个 subscriber + 一个 publisher（见 README 命令）。
 4. **观察**：subscriber 收到 publisher 的消息；理解走的是 TCPEventBus（演示用）。
@@ -124,13 +130,13 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 #### 实验目标
 1. 构造 `Service`，跑完 `register→start→stop→terminate` 全周期。
 2. 验证非法转移抛 `StateError`。
-3. 写一条 `tests/test_core_model.py` FSM 用例。
+3. 写一条 `tests/unit/test_core_model.py` FSM 用例。
 
 #### 分步实现
-1. **读模型**：在 [core/model.py](tinySOA/src/tinysoa/core/model.py) 找 `ServiceStatus` 与允许转移表。
+1. **读模型**：在 [core/model.py](../../../src/tinysoa/core/model.py) 找 `ServiceStatus` 与允许转移表。
 2. **探针**：`python -c` 构造 Service，调用各生命周期方法，打印 status。
 3. **非法路径**：从 INIT 直接 stop / 重复 register，断言抛 `StateError`。
-4. **补用例**：在 `tests/test_core_model.py` 增加 legal + illegal 转移用例，`pytest` 跑通。
+4. **补用例**：在 `tests/unit/test_core_model.py` 增加 legal + illegal 转移用例，`pytest` 跑通。
 
 #### 验证标准
 - 全周期状态序列正确。
@@ -154,8 +160,8 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 3. 用 `unittest.mock` 构造最小桩。
 
 #### 分步实现
-1. **读契约**：在 [api/](tinySOA/src/tinysoa/api/) 找 ABC 与抽象方法列表。
-2. **契约测试**：写 `tests/test_api_contracts.py` 风格用例，验证某实现是 ABC 的实例且实现了全部抽象方法。
+1. **读契约**：在 [api/](../../../src/tinysoa/api/) 找 ABC 与抽象方法列表。
+2. **契约测试**：写 `tests/unit/test_api_contracts.py` 风格用例，验证某实现是 ABC 的实例且实现了全部抽象方法。
 3. **mock 桩**：用 `MagicMock`/`AsyncMock` 构造一个最小 `ServiceInvoker` 桩，验证 `invoke` 调用。
 
 #### 验证标准
@@ -222,7 +228,7 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 3. 验证异常沿链传播、context 字段被填充。
 
 #### 分步实现
-1. **读链**：[spi/interceptor.py](tinySOA/src/tinysoa/spi/interceptor.py) 看 `Interceptor`/`InterceptorChain`/`InvocationContext`。
+1. **读链**：[spi/interceptor.py](../../../src/tinysoa/spi/interceptor.py) 看 `Interceptor`/`InterceptorChain`/`InvocationContext`。
 2. **写拦截器**：实现 `async intercept(context, next_invoker)`，记录顺序。
 3. **测顺序**：加两个不同 priority 的拦截器，断言执行顺序与 priority 升序一致。
 4. **测异常**：让目标抛异常，断言异常穿链传播、未被吞。
@@ -301,7 +307,7 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 
 ### Lab 10: SOME/IP 协议栈集成
 
-**难度**: 高阶 | **前置**: Lab 4 + 仓库根 `pip install -e .` | **核心文件**: `eventbus/someip.py`, `examples/someip_pubsub_many_pubs_one_sub/`
+**难度**: 高阶 | **前置**: Lab 4 + `third_party/pysomeip` submodule 已初始化 | **核心文件**: `eventbus/someip.py`, `examples/someip_pubsub_many_pubs_one_sub/`
 
 #### 实验目标
 1. 理解 `SomeIPEventBus` 如何实现 `EventBus` ABC、如何把 topic 映射到 SOME/IP eventgroup。
@@ -309,8 +315,9 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 3. 用 tcpdump 观察 SD Offer/Subscribe/Notify 流。
 
 #### 分步实现
-1. **装依赖**：仓库根 `pip install -e .`，`python -c "import someip"` 核对。
-2. **读实现**：[eventbus/someip.py](tinySOA/src/tinysoa/eventbus/someip.py) 看 topic↔eventgroup 映射与 publisher/subscriber 双模。
+1. **准备协议栈**：`git submodule update --init` 后，
+   `PYTHONPATH=.:src:third_party/pysomeip/src python -c "import someip"` 核对。
+2. **读实现**：[eventbus/someip.py](../../../src/tinysoa/eventbus/someip.py) 看 topic↔eventgroup 映射与 publisher/subscriber 双模。
 3. **跑示例**：起 aggregator(subscriber) + 三个 publisher，观察聚合输出。
 4. **抓包**：`sudo tcpdump -i lo 'udp port 30490' -nn -vv`，对照 Offer/Subscribe/Notify。
 5. **契约视角**：确认 `SomeIPEventBus` 对外仍是 `publish/subscribe`——SOME/IP 细节封在内部。
@@ -341,19 +348,9 @@ sudo tcpdump -i lo 'udp port 30490' -nn -vv   # 确认 loopback multicast
 | 新功能开发 | `/tinysoa-dev` | 开发门：完整的功能开发流程 |
 | 实验完成 | `skill-evolution` | 演进：反馈实验中发现的模式和改进点 |
 
-## EVOLUTION_REPORT
+## 收尾（偏差驱动）
 
-```
-EVOLUTION_REPORT {
-  skill: "tinysoa-lab"
-  task_summary: "完成 Lab <N>: <主题>"
-  lab_number: N
-  lab_topic: "<主题>"
-  difficulty: "入门|基础|进阶|中阶|高阶"
-  user_stuck_points: ["<卡住的步骤>", ...]
-  verification_passed: true/false
-  tools_used: ["<使用的工具/命令>", ...]
-  files_studied: ["<研读的源文件>", ...]
-  improvement_notes: "<对 SKILL.md 的改进建议>"
-}
-```
+实验完成后按 workflow-contract §8 汇报：Lab 编号/主题、验证命令与结果、
+stopping_reason、卡住的步骤。**偏差两问**（规则缺失/误报/阶段浪费？）→ 命中则 append
+一行到 `.claude/evolution/deviations.jsonl`（fields: date, skill "tinysoa-lab", phase,
+constraint_id, kind R1-R7, evidence, suggestion）。正常零输出。

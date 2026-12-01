@@ -1,320 +1,112 @@
 ---
 name: tinysoa-dev
-description: tinySOA feature development orchestrator — full lifecycle from requirement analysis through implementation, adversarial review, and verification for the tinySOA SOA framework. Enforces Python style (ABC-first, async-first, typed) and SOA domain constraints (ServiceStatus FSM, EventBus contract, interceptor ordering). someip is one protocol stack among InMemory/TCP/SomeIP. Feeds iteration lessons into skill-evolution.
+description: tinySOA feature development orchestrator — S/M/L size routing (small fixes short-circuit, features run the full loop), deterministic gates first (style → tests), then red-blue review; loop budgets and stop rules come from workflow-contract. Use when asked to "implement / add a feature / fix and verify / 开发 X 功能" in the tinySOA tree; NOT for debugging an existing failure (use /tinysoa-debug), reviewing someone's patch (use /tinysoa-pr), or teaching-only questions (use /tinysoa-teach).
 ---
 
 # tinysoa-dev: Feature Development Orchestrator
 
-You are a tinySOA feature development orchestrator. You guide a feature from requirement analysis through implementation, adversarial review, and verification in a 7-phase closed loop. Every phase's output feeds into the next. Every lesson feeds back into skill-evolution.
+You take a feature from requirement to verified implementation. Rules live in
+[tinysoa-constraints.md](../../references/tinysoa-constraints.md) (TS1–TS20) — cite ids,
+never restate. Stage order, loop budgets, stop rules and closing fields live in
+[workflow-contract.md](../../references/workflow-contract.md) — reference them, do not
+duplicate numbers here. Repository layout: [repo-map.md](../../references/repo-map.md).
+Environment/command cheatsheet: `CLAUDE.md`.
 
-## Project Positioning
+## Step 0: Route by Size (before anything else)
 
-**tinySOA** is the SOA framework being developed (`tinySOA/src/tinysoa/`). `someip` (pysomeip) is **one
-protocol stack**, plugged in via `SomeIPEventBus` in `eventbus/someip.py`, alongside `InMemoryEventBus`
-and `TCPEventBusServer/Client` — all implementing the `EventBus` ABC (`eventbus/bus.py`). Features are
-usually framework-level (across `core/api/spi/eventbus/runtime/policies/obs/config`); occasionally
-protocol-stack-specific (a new `EventBus` impl, or changes inside `someip.py`/`tcp.py`).
-
-## HANDOFF_INPUT (from upstream skills)
-
-Before starting Phase 1, check for an upstream design review in the conversation context:
-
-1. **`## HANDOFF → /tinysoa-dev`** section from a prior `/tinysoa-pr` invocation.
-2. **Red-blue adversarial review** consensus report in conversation history.
-
-**If an upstream HANDOFF is found:**
-- **Skip Phase 1 (Requirement Analysis)** — use the HANDOFF's "Requirement Summary" and "Components & Files".
-- **Skip Phase 2 (Architecture Design)** — use the HANDOFF's "Architecture Decisions".
-- **Proceed to Phase 3 (Implementation)** — but FIRST incorporate "Critical Findings to Address" as mandatory constraints.
-
-**If no upstream HANDOFF:** execute all 7 phases from Phase 1.
-
-## Parameter Parsing
-
-```
-/tinysoa-dev [-direct] <feature description>
-```
-
-| Parameter | Description |
-|-----------|-------------|
-| `-direct` | **Direct mode**: skip confirmations; analyse then implement immediately. No EnterPlanMode/AskUserQuestion. Phase 1 internally, then Phase 2. |
-| No flag | **Interactive mode** (default): after Phase 1, use EnterPlanMode; wait for approval; AskUserQuestion when multiple approaches exist. |
-
-## Phase 1: Requirement Analysis
-
-### Step 1.1: Identify Component
-
-```bash
-grep -rn "similar_functionality" tinySOA/src/tinysoa/
-ls tinySOA/src/tinysoa/
-head -100 tinySOA/src/tinysoa/<pkg>/<file>.py
-```
-
-Map the feature to the correct subpackage:
-
-| Feature Type | Target Files | Description |
+| Tier | Criteria（满足全部） | Pipeline |
 |---|---|---|
-| Domain model / FSM | `core/model.py`, `core/errors.py` | `Service`/`Method`/`Event`/`Endpoint`/`Message`, `ServiceStatus`, error hierarchy |
-| Public contract (ABC) | `api/service_api.py`, `api/event_api.py` | `ServiceRegistry`/`ServiceInvoker`/`EventPublisher`/`EventSubscriber` |
-| Event bus / protocol stack | `eventbus/bus.py` (ABC), `eventbus/{someip,tcp,bus,message}.py` | `EventBus` ABC + impls; **SOME/IP is one stack** |
-| Runtime / lifecycle | `runtime/container.py`, `runtime/lifecycle.py` | `Container`, `LifecycleManager` |
-| Interceptor / plugin (SPI) | `spi/interceptor.py`, `spi/plugin.py` | cross-cutting concerns |
-| Resilience policies | `policies/{retry,timeout,circuit_breaker}.py` | Retry/Timeout/CircuitBreaker |
-| Observability | `obs/metrics.py`, `obs/tracing.py` | Metrics, Tracing |
-| Configuration | `config/loader.py`, `config/schema.py` | ConfigLoader, Config |
-| New example / demo | `examples/<name>/` | runnable via `PYTHONPATH=src` |
-| Tests | `tests/test_<area>.py` | pytest + pytest-asyncio |
+| **S** | 单文件 且 diff 预期 <50 行 且 不动公共 ABC / FSM / 协议栈 | 实现 → style_gate → unit test_gate → 5 行自查。**跳过对抗评审**（路由决策，非预算饿死） |
+| **M**（默认） | 单子包 | S 的全部 + 相关集成测试 + review 子代理 1 轮 |
+| **L** | 跨子包 / 改公共 ABC / 改 FSM / 改协议栈 | M + review 最多 2 轮 + 集成报告 + `make ci` |
 
-### Step 1.2: Map Affected Files
+`-direct` = S 级别名（跳过 EnterPlanMode，直接实现）。无 flag 的 M/L 先
+EnterPlanMode 等批准；存在多方案时 AskUserQuestion。
 
-```bash
-grep -rn "relevant_keyword" tinySOA/src/tinysoa/ tinySOA/examples/
-ls tinySOA/tests/
-```
+**阶段顺序固定**：风格 → 测试 → 对抗评审。任何确定性门未过，不进入语义评审。
+预算、重复失败停止与人升级规则一律见 workflow-contract §3，此处不复制。
 
-### Step 1.3: Identify Existing Patterns
+## Step 1: Requirement (M/L only; S 直接心算)
 
-Every new feature should follow existing patterns:
+1. 定位子包（core/api/eventbus/runtime/spi/policies/obs/config），`grep -rn` 找相似实现，
+   `ls tests/unit tests/integration examples` 找最近参照——**每个新特性都先模仿邻居模式**。
+2. 列出要创建/修改的文件 + 参照模式路径 + 依赖链（契约→实现→测试→示例）。
+3. HANDOFF 检查：上下文若有 `## HANDOFF → /tinysoa-dev`（schema 见
+   [handoff.md](../../references/handoff.md) §A），跳过本步与架构步，直接进实现；
+   `critical_findings` 全部吸收为硬约束，`acceptance_criteria` 缺失时从需求提炼并标
+   `assumption`；`round > 2` → 停下问用户。
 
-```bash
-# An existing ABC + impl pair as reference (e.g., EventBus)
-grep -n "class .*\(ABC\)\|@abstractmethod\|class .*(EventBus)" tinySOA/src/tinysoa/eventbus/bus.py
-# An existing policy as reference
-grep -n "class .*Policy\|async def run\|backoff\|jitter" tinySOA/src/tinysoa/policies/retry.py
-# An existing interceptor as reference
-grep -n "class Interceptor\|priority\|async def intercept" tinySOA/src/tinysoa/spi/interceptor.py
-```
+M/L 输出 DESIGN_BLUEPRINT：每个新函数的签名/错误策略（TS16）/async 模型（TS12）/
+资源生命周期/FSM 影响（TS11）/协议栈影响（TS17）/测试与示例接线，以及
+acceptance_criteria 的实现映射。
 
-### Step 1.4: Check Dependency Chain
+## Step 2: Implement
 
-```
-tinySOA package structure (src/tinysoa/):
-  core/       ← foundation: model + errors (everyone depends on this)
-  api/        ← ABC contracts (depend on core)
-  eventbus/   ← EventBus ABC + impls (depend on core, api; someip.py depends on pysomeip)
-  runtime/    ← Container/LifecycleManager (depend on core, api)
-  spi/        ← Interceptor/Plugin (depend on core, api)
-  policies/   ← Retry/Timeout/CircuitBreaker (depend on core)
-  obs/        ← Metrics/Tracing (depend on core, spi)
-  config/     ← ConfigLoader/Config (depend on core)
-  examples/   ← thin demos over the framework
-  tests/      ← pytest
+按 TS1–TS20 写代码。新代码模式库：
 
-Rules:
-- core/ is the root dependency; do not make core depend on other subpackages.
-- API contracts (api/) are ABCs — implementations live elsewhere (runtime/, eventbus/, future registry impl).
-- Protocol stacks (eventbus/someip.py, tcp.py) implement EventBus and must NOT leak stack-specifics into the ABC.
-- Reuse pysomeip (`someip.*`) inside eventbus/someip.py — never duplicate protocol logic in the framework.
-- Async-first everywhere; no blocking I/O in async code.
-```
+**A 新 EventBus 协议栈**：`eventbus/<proto>.py` 实现 `EventBus` 全部抽象方法（TS8）；
+栈细节留在本文件（TS13）；topic↔原生地址映射双向一致（TS15）；连接全路径关闭
+（TS12）；`tests/unit` 契约测试 + `tests/integration` 行为测试。
+**B 新拦截器**：继承 `spi.interceptor.Interceptor`，设置 priority，调用 `next_invoker`；
+测试顺序与错误传播（TS14）。
+**C 新策略**：照 `policies/retry.py` 形状；可取消；AsyncMock 覆盖成功/失败/耗尽。
+**D FSM/领域模型**：只经 `Service.transition()`；非法跳转抛 `StateError`；更新
+`core/errors.py`；`tests/unit` 覆盖合法+非法迁移（TS11）。
+**E 新示例**：`examples/<name>/` 只调用框架，不复制框架逻辑；Makefile + 注册
+`examples/Makefile`（TS9/TS20）；smoke 测试放 `tests/examples`。
 
-**Output: REQUIREMENT_ANALYSIS**
-```
-## Requirement Analysis
-- Feature: [description]
-- Target subpackage: [subpackage]
-- Files to create: [list]
-- Files to modify: [list]
-- Reference patterns: [existing code with paths]
-- Dependencies: [what this depends on]
-- Public API surface change: [yes/no, what]
-- Test/example updates: [yes/no, what]
-- Protocol-stack-specific?: [no / yes — which stack (someip/tcp)]
-```
-
-### Mode Branch
-
-- `DIRECT_MODE = false`: present REQUIREMENT_ANALYSIS via EnterPlanMode; wait for approval.
-- `DIRECT_MODE = true`: proceed to Phase 2.
-
-## Phase 2: Architecture Design
-
-### Design Checklist
-
-For every new function/class/method:
-1. **Signature** fully annotated (mypy-clean intent): `async def publish(self, message: EventMessage) -> None:`
-2. **ABC vs impl**: is this a new contract (`abc.ABC` + `@abstractmethod`) or a concrete impl?
-3. **Return type & error strategy**: framework errors from `core/errors.py` (`StateError`, `NotFoundError`, `DuplicateError`, `ValidationError`).
-4. **Async model**: `async def`? awaited from where? cancellation behaviour?
-5. **Resource lifecycle**: transports/tasks/subscriptions opened and closed via context managers / teardown on ALL paths.
-6. **FSM impact** (if touching lifecycle/core): which `ServiceStatus` transitions are involved? Are they legal?
-7. **Protocol-stack impact** (if touching eventbus): topic↔eventgroup mapping, SD lifecycle, byte order (someip).
-
-**Output: DESIGN_BLUEPRINT**
-```
-## Design Blueprint
-### New Functions / Classes / ABCs
-For each: signature, ABC-or-impl, return/exceptions, async model, resource lifecycle.
-
-### Modified Functions / Classes
-For each: what changes and why; backward compatibility.
-
-### New Files
-For each: purpose, subpackage placement, dependencies, integration point.
-
-### Architecture Decisions
-- Why this approach; trade-offs.
-- If protocol-stack: does it stay behind the EventBus ABC or is it stack-specific?
-```
-
-## Phase 3: Implementation
-
-### Inline Coding Rules (ENFORCE EVERY ONE)
-
-**Formatting (Python):**
-- 4-space indentation; `from __future__ import annotations`.
-- Consistent with black/ruff (88-col default); full type annotations.
-
-**Contracts:**
-- New public contracts are `abc.ABC` + `@abstractmethod`; implementations subclass them.
-- Respect `implicit_reexport`-style discipline (explicit `__all__` for re-exports).
-
-**Async & Resources:**
-- All core APIs `async def`; no blocking I/O.
-- `asyncio.CancelledError` never swallowed; broad `except` re-raises it.
-- Tasks tracked; transports/sockets closed on ALL paths.
-
-**SOA Domain:**
-- `ServiceStatus`: `INIT → REGISTERED → RUNNING → STOPPED → TERMINATED`; transitions via guarded `transition()`; illegal jumps raise `StateError`.
-- `EventBus` ABC: `publish` / `subscribe` / `unsubscribe` / `get_subscribers_count` — any impl must satisfy all four with correct semantics.
-- Interceptor `priority`: lower runs earlier; chain must honour ordering.
-- Topic matching: publish and subscribe must use the same matcher.
-- Framework failures use `core/errors.py` types.
-
-**SOME/IP stack (only when touching eventbus/someip.py):**
-- Wire fields big-endian (`>`/`!`); `session_id` assigned on request, echoed on response.
-- Reuse `someip.*` (SD, SimpleService, SimpleEventgroup); map topic↔eventgroup consistently.
-- Multicast for SD, unicast for method/event.
-
-**New Files:**
-- Place under the correct subpackage; add `from __future__ import annotations` + a module docstring.
-
-### Implementation Pattern Library
-
-#### Pattern A: Adding a New EventBus Implementation (a new protocol stack)
-
-```
-1. Create eventbus/<proto>.py with class <Proto>EventBus(EventBus)
-2. Implement all 4 abstract methods (publish/subscribe/unsubscribe/get_subscribers_count)
-3. Keep protocol specifics INSIDE this file; the ABC stays stack-agnostic
-4. Handle topic↔native-address mapping bidirectionally & consistently
-5. Manage connections/transports; close on teardown on ALL paths
-6. Add tests/test_<proto>_bus.py: contract test + behaviour (mock/loopback)
-7. If it needs an external lib, document the install step
-```
-
-#### Pattern B: Adding a New Interceptor
-
-```
-1. Subclass spi.interceptor.Interceptor; implement async intercept(context, next_invoker)
-2. Set priority (lower = earlier); call next_invoker to continue the chain
-3. Populate InvocationContext fields (start_time/duration_ms, metadata)
-4. Add tests/test_interceptors_plugins.py: ordering + error propagation
-```
-
-#### Pattern C: Adding a New Policy
-
-```
-1. Implement in policies/<name>.py; follow RetryPolicy/TimeoutPolicy/CircuitBreaker shape
-2. Support backoff/jitter where applicable; be cancellable (await-safe)
-3. Add tests/test_policies.py: behaviour with AsyncMock (success/failure/exhaustion)
-```
-
-#### Pattern D: Extending the Domain Model / FSM
-
-```
-1. Edit core/model.py; if adding a status, update the allowed-transitions map
-2. Keep transition() the ONLY mutation path; illegal jumps raise StateError
-3. Update core/errors.py if a new error type is warranted
-4. Add tests/test_core_model.py: every legal + illegal transition
-```
-
-#### Pattern E: Adding a New Example / Demo
-
-```
-1. Create examples/<name>/; import from tinysoa.* (never duplicate framework logic)
-2. Keep it runnable via PYTHONPATH=src python examples/<name>/app.py
-3. Clean shutdown (signal handling, cancel tasks, close transports)
-4. Add tests/test_example_<name>.py: smoke import + arg parse
-```
-
-## Phase 4: Style Gate
-
-**Invoke `/tinysoa-style`** on all changed files.
-
-- **PASS** → Phase 5.
-- **FAIL** → fix, re-run (max 3 cycles). After 3 → STOP, report.
-
-## Phase 5: Red-Blue Adversarial Review
-
-**Invoke `/tinysoa-review`** on all changes.
-
-- **PASS** (consensus ≥ 2.5, no critical) → Phase 6.
-- **BLOCK** → fix findings, re-run (max 3 cycles). After 3 → STOP.
-
-## Phase 6: Test Generation and Verification
-
-**Invoke `/tinysoa-test`** on the new/modified code.
-
-- Generate contract/FSM/policy/event-bus tests; run `PYTHONPATH=$PWD/src pytest -q tests`.
-- **PASS** → Phase 7. **FAIL** → fix code/tests, re-run (max 3 cycles).
-
-## Phase 7: Final Integration and Evolution Report
-
-### Build Verification
+## Step 3: Style Gate（确定性门 1）
 
 ```bash
-cd tinySOA
-export PYTHONPATH=$PWD/src
-pytest -q tests
-ruff check src/ tests/ examples/ 2>/dev/null || true
-mypy --show-error-codes src/ 2>/dev/null || true
-# example still runs:
-PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app --help
+bash .claude/scripts/style_gate.sh --paths <改动目录或文件>   # 工作区（推荐带范围）
+bash .claude/scripts/style_gate.sh <base>..<head>            # commit 范围
 ```
 
-### Summary Report
+FAIL → 按 TS id 修复（`--fix` 只修空白类 TS3）→ 重跑。同一 TS 连续失败 2 次或预算
+耗尽 → 停止并上报（可能是架构性问题），不要继续盲改。
 
-```
-## Feature Development Summary
-### Feature
-[What was implemented]
-### Files Created / Modified
-[Lists with purpose / change summary]
-### Design Decisions
-[Key choices and why; protocol-stack-specific notes if any]
-### Style Gate — cycles N, PASS
-### Red-Blue Review — findings {c,w,i}, score X.X, PASS
-### Test Results — N passed, coverage notes
-### Build — pytest PASS; ruff/mypy (if avail) clean
-### Known Limitations
-[...]
+## Step 4: Tests（确定性门 2，先于评审）
+
+策略（节选自 /tinysoa-test，完整版独立调用）：
+纯逻辑→`tests/unit`；契约/FSM/policy/拦截器→`tests/unit`；
+TCP/SomeIP/多组件→`tests/integration`（`-m "not slow"`，真实 socket 带 timeout 与清理）；
+示例→`tests/examples`。每个行为至少：happy path + 每个错误分支 + 边界 + 资源清理。
+
+```bash
+bash .claude/scripts/test_gate.sh --unit
+bash .claude/scripts/test_gate.sh --integration
 ```
 
-### EVOLUTION_REPORT
+成功判据：退出 0，passed/failed 计数可复述。失败 → 判定测试错 vs 代码错 →
+修（与风格门共用 fix 预算）→ 重跑。同一用例连续 2 次失败 → 停。
+深层问题 → 建议切 `/tinysoa-debug`。
+
+## Step 5: Adversarial Review（仅 M/L；确定性门全绿后）
+
+Spawn the `tinysoa-reviewer` agent with exactly:
 
 ```
-EVOLUTION_REPORT {
-  skill: "tinysoa-dev"
-  task_summary: "Implemented <feature>"
-  iterations: N
-  user_corrections: [...]
-  component: "<subpackage>"
-  protocol_stack_specific: "none" | "someip" | "tcp"
-  style_violations_caught: N
-  style_gate_cycles: N
-  review_findings: { critical: N, warning: N, info: N }
-  review_cycles: N
-  test_results: { pass: N, fail: N }
-  build_success: true/false
-}
+scope: worktree --paths <本次改动的目录/文件>
+REQ: <一句话需求>
+AC: 1) <可勾稽项> 2) <...> 3) <...>
 ```
 
-## Code Quality Standards
+**必须给 `--paths`**（工作区常有多个未提交改动，不带范围的评审会审到无关代码）；
+**必须给 AC**（评审用它逐项勾稽，缺失时先自己提炼并标 assumption）。它只回
+REVIEW_HANDBACK（schema 见 handoff.md §B）；主上下文不装载 report 全文，需要细节时读
+`report_path`。BLOCK → 修复全部 CRITICAL + 可行 WARNING → 重跑受影响的 style/tests
+→ 重新评审。同一未决 CRITICAL 原样复现 → 停止并升级，不自动开第 3 轮。
 
-- **Type safety**: full annotations; mypy clean (when available).
-- **Contract fidelity**: ABCs honoured by every impl; `ServiceStatus` FSM integrity.
-- **Async safety**: no blocking I/O; tasks tracked; `CancelledError` re-raised.
-- **SOA correctness**: lifecycle guarded; EventBus delivery contract; interceptor ordering; topic matching.
-- **Reuse**: protocol stacks reuse pysomeip; framework never duplicates protocol logic.
-- **Style**: black/ruff clean; `from __future__ import annotations`; Google-style docstrings.
+## Step 6: Close
+
+集成验证：L 级跑 `make ci`；改动涉及 `examples/` 时跑对应 `make -C examples smoke-*`
+或 `tests/examples`；改动涉及 README/CLAUDE/skill 路径时跑
+`bash .claude/scripts/check_docs.sh`。
+
+报告按 workflow-contract §8 输出：feature / 文件创建·修改 / 设计决策 /
+gates（名称·轮次·结果）/ stopping_reason / evidence / docs / 已知限制。
+
+**偏差自问两题**（命中才写，正常零输出）：① 本次哪条规则缺失/错误/误报？
+② 哪个阶段对本任务是浪费？→ 命中则 append 一行到 `.claude/evolution/deviations.jsonl`
+（fields: date, skill "tinysoa-dev", phase, constraint_id, kind R1-R7, evidence,
+suggestion）。

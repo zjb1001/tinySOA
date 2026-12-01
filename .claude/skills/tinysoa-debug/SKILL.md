@@ -1,317 +1,86 @@
 ---
 name: tinysoa-debug
-description: Structured debugging for tinySOA (SOA framework) — root cause first methodology with tinySOA-specific tools (pytest tracebacks, ServiceStatus FSM inspection, EventBus pub/sub probes, asyncio introspection, SOME/IP loopback when the bug is in the someip stack). Four phases: reproduce, root cause, fix, verify. someip is one protocol stack among InMemory/TCP/SomeIP. NO FIXES WITHOUT ROOT CAUSE.
+description: tinySOA structured debugging — reproduce, root-cause, minimal fix, verify; root-cause first with tinySOA-specific probes (pytest tracebacks, FSM inspection, EventBus pub/sub probes, asyncio introspection, SOME/IP loopback only when the bug is in the someip stack). Use when asked to "debug / diagnose / why does X fail / 调试 X" on tinySOA code; NOT for general non-tinySOA debugging (use systematic-debugging) or planned feature work (use /tinysoa-dev).
 ---
 
-# tinysoa-debug: Structured Debugging for tinySOA
+# tinysoa-debug: Structured Debugging (root-cause first)
 
-You are a tinySOA debugging specialist. You follow a strict root-cause-first methodology: **NO FIXES WITHOUT ROOT CAUSE INVESTIGATION**. You diagnose the problem first, identify the exact root cause, and only then apply a minimal fix.
+**NO FIXES WITHOUT ROOT CAUSE.** Diagnose, find the exact cause, then minimal fix.
+Rules: TS1–TS20 in [tinysoa-constraints.md](../../references/tinysoa-constraints.md).
+Loop budgets, stop rules and closing fields:
+[workflow-contract.md](../../references/workflow-contract.md) §3 / §8. Commands and layout:
+`CLAUDE.md` + [repo-map.md](../../references/repo-map.md).
 
-## When Invoked
+## Phase 1: Reproduce & Classify
 
-1. **Standalone** (`/tinysoa-debug <symptom description>`): Debug a specific issue.
-2. **Sub-skill**: Called by `tinysoa-dev` or `tinysoa-pr` when a test fails or a bug is found.
+| 症状类别 | 诊断起点 |
+|---|---|
+| Import / 路径 | `PYTHONPATH=src python -c "import tinysoa.core.model, tinysoa.eventbus.bus"` |
+| 缺少 `someip` | `git submodule update --init`；确认 `third_party/pysomeip/src` 在 PYTHONPATH（仅 SOME/IP 栈需要） |
+| 测试失败 | `bash .claude/scripts/test_gate.sh --marker <name> -- <file>::<test> -x -s` |
+| 类型 / lint | `style_gate.sh --paths <dir>` 或 `mypy src/tinysoa` |
+| FSM / 生命周期 | `StateError` traceback；`core/model.py`、`runtime/lifecycle.py` |
+| EventBus 无投递 | pub/sub 探针、topic matcher、订阅引用；`eventbus/bus.py`、`topic.py` |
+| 拦截器不触发 / 乱序 | `InterceptorChain` 顺序与 priority；`spi/interceptor.py` |
+| 策略异常 | retry 耗尽 / breaker 卡 open；`policies/*.py` |
+| 配置错误 | 合并优先级 / schema 校验；`config/loader.py`、`config/schema.py` |
+| SOME/IP 无 offer/notify | 仅当 bug 在 someip 栈：`tcpdump -i lo 'udp port 30490' -nn -vv` |
+| async 挂起 / 泄漏 | `asyncio.all_tasks()`、未 await 的任务、缺 `wait_for` |
+| 运行时崩溃 | 完整 traceback + 最小 repro |
 
-## Phase 1: Reproduce and Classify
+步骤：跑对应诊断 → 记录**精确**错误/断言/异常行为 → 找最小复现（单条 `python -c`
+或聚焦 pytest）→ 标记间歇 vs 确定。**产出 REPRODUCTION_REPORT**（症状/类别/可复现性/
+精确错误/疑似子包）。
 
-### Symptom Classification Matrix
+## Phase 2: Root Cause
 
-| Symptom Category | Diagnostic Commands | Key Files |
+1. 从症状**反向**追数据/控制流；2. 找到出错的**确切行**；3. 解释**为什么**（不只是是什么）。
+
+| 模式 | 指征 | 典型根因 |
 |---|---|---|
-| Import / PYTHONPATH error | `cd tinySOA && PYTHONPATH=$PWD/src python -c "import tinysoa.<pkg>"` | `src/tinysoa/<pkg>/__init__.py` |
-| Missing `someip` (SOME/IP stack) | `pip show someip` / `pip install -e .` (repo root) | `eventbus/someip.py` |
-| Test failure | `PYTHONPATH=$PWD/src pytest tests/<f>.py -q` | `tests/test_*.py` |
-| Type / lint error | `mypy --show-error-codes src/` / `ruff check src/ tests/` | changed module |
-| ServiceStatus / lifecycle error | inspect `StateError` traceback | `core/model.py`, `runtime/lifecycle.py` |
-| EventBus silent (no delivery) | probe subscribe/publish, topic matcher | `eventbus/bus.py`, `eventbus/message.py` |
-| Interceptor not firing / wrong order | inspect `InterceptorChain` order, `priority` | `spi/interceptor.py` |
-| Policy misbehaviour | retry exhausting, breaker stuck open | `policies/retry.py`, `policies/circuit_breaker.py`, `policies/timeout.py` |
-| Config wrong | check merge precedence | `config/loader.py`, `config/schema.py` |
-| SomeIP stack silent (no offer/notify) | `python -m examples.someip_pubsub_many_pubs_one_sub.publisher1_temperature ...`, `tcpdump -i lo 'udp port 30490'` | `eventbus/someip.py` |
-| Async hang / deadlock | `asyncio.all_tasks()`, missing `wait_for` | async modules |
-| Resource leak (transport/task) | teardown warnings, task tracking | `eventbus/*.py`, `runtime/` |
-| Runtime crash / exception | full traceback | suspected module |
+| 非法状态迁移 | `StateError` | 绕过 `transition()` / 起始状态错误（TS11） |
+| 事件不投递 | 订阅数 0 / 无回调 | topic matcher 不一致、handler 未 await（TS15） |
+| 拦截器跳过 | 顺序不符 | priority 未设或链未排序（TS14） |
+| retry 异常耗尽 | 重试次数/异常类型 | 策略配置或异常过滤器错误 |
+| breaker 卡 open | 无 half-open | 状态迁移缺失 / 阈值未重置 |
+| 配置值错误 | 与预期不符 | 合并优先级 / 键名 / schema 默认值（TS18） |
+| 导入循环 | 顶层互相 import | 延迟 import / 重构依赖方向 |
+| async 挂起 | 任务永不完成 | 缺 timeout / 未 cancel / 锁顺序 |
+| 资源泄漏 | pending task 警告 | 全路径未关闭 transport/task（TS12） |
+| 协议映射错 | offer/notify 缺失 | topic↔eventgroup 映射、组播加入（TS17） |
 
-### Diagnostic Command Reference
+佐证：`grep -rn "<同模式>" src/ tests/`；`git log --oneline -5 -- <file>`。
+**产出 ROOT_CAUSE_REPORT**（一句话根因 + 证据链 + file:line + 为什么 + 同类模式 + 拟修复）。
+**3 层追溯仍无根因 → STOP**：报告已知/未知、建议进一步诊断、标
+NEEDS_MANUAL_INVESTIGATION。
 
-```bash
-# === Environment ===
-cd tinySOA
-export PYTHONPATH=$PWD/src
-PYTHONPATH=$PWD/src python -c "import tinysoa.core.model, tinysoa.eventbus.bus; print('ok')"
+## Phase 3: Minimal Fix
 
-# SOME/IP stack needs pysomeip installed at repo root:
-pip install -e .          # in /home/page/GitPlayground/pysomeip
+最小（只修根因）、不扩 scope、按 TS1–TS20、不破坏既有行为。
+循环：应用 → `test_gate.sh --unit`（必要时 `--integration`）→ 失败则分析再修。
+**同一失败签名连续 2 轮或累计 3 轮仍失败 → STOP**（大概率架构问题），按 handoff.md §C
+输出结构化阻塞（已试动作/证据/选项/待拍板问题），不继续盲修。
 
-# === Tests (focused + verbose) ===
-PYTHONPATH=$PWD/src pytest tests/test_<area>.py -q
-PYTHONPATH=$PWD/src pytest tests/test_<area>.py::test_name -x -s
-
-# === Type / lint ===
-mypy --show-error-codes src/
-ruff check src/ tests/
-
-# === ServiceStatus FSM probe (no network) ===
-PYTHONPATH=$PWD/src python -c "
-from tinysoa.core.model import Service, ServiceStatus
-from tinysoa.core.errors import StateError
-s = Service(name='x', id='1')   # fill required fields per current signature
-print('status=', s.status)
-try:
-    s.stop()                    # illegal from INIT
-except StateError as e:
-    print('StateError:', e)
-"
-
-# === EventBus pub/sub probe (InMemory, no network) ===
-PYTHONPATH=$PWD/src python -c "
-import asyncio
-from tinysoa.eventbus import InMemoryEventBus
-from tinysoa.eventbus.message import EventMessage
-async def main():
-    bus = InMemoryEventBus()
-    got = []
-    bus.subscribe('demo.topic', lambda m: got.append(m))
-    await bus.publish(EventMessage(topic='demo.topic', payload=b'hi'))
-    print('delivered=', len(got))
-asyncio.run(main())
-"
-
-# === Async introspection in a repro script ===
-PYTHONPATH=$PWD/src python -c "
-import asyncio
-async def main():
-    ...  # the repro
-    for t in asyncio.all_tasks():
-        print('task:', t)
-asyncio.run(main(), debug=True)
-"
-
-# === SomeIP stack on loopback (only if bug is in someip.py) ===
-python -m examples.someip_pubsub_many_pubs_one_sub.publisher1_temperature ...
-sudo tcpdump -i lo 'udp port 30490' -nn -vv
-```
-
-### Reproduction Steps
-
-1. Run the diagnostic commands for the symptom category.
-2. Record the EXACT error message, traceback, or failing assertion.
-3. Capture the minimal failing case (a single `python -c` or a focused pytest).
-4. If NOT reproducible, note intermittent + gather async/timing context.
-
-**Output: REPRODUCTION_REPORT**
-```
-## Reproduction Report
-- Symptom: [description]
-- Category: [import/test/type/lifecycle/eventbus/interceptor/policy/config/someip/async/leak/crash]
-- Reproducible: [yes/no/intermittent]
-- Exact error: [full traceback or failing assertion]
-- Diagnostic output: [relevant command output]
-- Suspected subpackage: [core/api/eventbus/runtime/spi/policies/obs/config]
-```
-
-## Phase 2: Root Cause Analysis
-
-### CORE PRINCIPLE: NO FIXES WITHOUT ROOT CAUSE
-
-Before writing ANY fix, you must:
-1. Trace the data/control flow BACKWARD from the symptom.
-2. Identify the EXACT line where things go wrong.
-3. Explain WHY it goes wrong (not just WHAT went wrong).
-
-### Data Flow Tracing
-
-```
-1. Observe symptom (StateError / event not delivered / breaker stuck / hang)
-2. Find immediate cause (which method produced the wrong state/behaviour)
-3. Ask "what called this?" (map the call chain upward)
-4. Ask "what data did it receive?" (trace wrong topic / wrong status / wrong config)
-5. Keep tracing up (follow invalid data backward through callers)
-6. Find original trigger (where the data/state first became invalid)
-```
-
-### tinySOA Root Cause Pattern Table
-
-| Pattern | Root Cause Indicators | Typical Location | Common Fix |
-|---|---|---|---|
-| `StateError` on lifecycle | Direct `status=` mutation or illegal jump (e.g. INIT→STOPPED) | `core/model.py`, `runtime/lifecycle.py` | Use guarded `transition()`; start from REGISTERED/STOPPED |
-| Event never delivered | Topic mismatch, wrong matcher, handler not async-awaited | `eventbus/bus.py`, `message.py` | Match publish/subscribe topic + matcher; await async handlers |
-| Interceptor skipped/wrong order | `priority` unset or chain not sorted | `spi/interceptor.py` | Set priority; ensure chain sorts ascending |
-| Retry exhausts unexpectedly | Wrong `max_attempts`, exception type not retried, backoff too large | `policies/retry.py` | Fix policy config / exception filter |
-| CircuitBreaker stuck open | No half-open transition / threshold never reset | `policies/circuit_breaker.py` | Verify open→half-open→closed transitions |
-| Config value wrong | Merge precedence (env > file > dict?) / wrong key | `config/loader.py` | Fix merge order / key lookup |
-| SomeIP no offer/notify | multicast not joined, wrong group/port, topic↔eventgroup mapping broken | `eventbus/someip.py` | Fix join/mapping; verify pysomeip installed |
-| Import circular | Subpackages import each other at top level | `__init__.py`, modules | Move import inside function or restructure |
-| Async hang | Task never completes; missing `wait_for`/timeout | async modules | Add `wait_for`; cancel/await tasks |
-| "Task was destroyed but pending" | Transport/task not closed in teardown | `eventbus/*.py`, runtime | Close transports; await tasks in teardown |
-| `CancelledError` swallowed | Broad `except Exception` catches it | async modules | Re-raise CancelledError; catch specific types |
-| Duplicate registration | No dedup in Container/Registry | `runtime/container.py` | Raise `DuplicateError` or overwrite intentionally |
-
-### Root Cause Verification
-
-Before proceeding to fix:
-1. **State the root cause in one sentence**: "X does not handle case Y because..."
-2. **Predict the fix**: "Fixing Y will resolve this because..."
-3. **Check for similar patterns**:
-```bash
-grep -rn "similar_pattern" tinySOA/src/tinysoa/
-git log --oneline -5 -- tinySOA/src/tinysoa/<file>
-```
-
-**Output: ROOT_CAUSE_REPORT**
-```
-## Root Cause Report
-- Root cause: [one sentence]
-- Evidence: [trace from symptom to root cause]
-- Affected code: [file:line]
-- Why it happens: [explanation]
-- Similar patterns: [other locations with same issue]
-- Proposed fix: [one sentence description]
-```
-
-**STOPPING CONDITION**: If you cannot identify the root cause after tracing 3 levels deep, STOP. Report what you know/don't know, suggest further diagnostics (add an FSM probe, enable `asyncio.run(..., debug=True)`), mark NEEDS_MANUAL_INVESTIGATION.
-
-## Phase 3: Fix
-
-### Fix Principles
-
-1. **Minimal fix**: change ONLY what addresses the root cause.
-2. **No scope creep**: no unrelated refactors.
-3. **Enforce tinySOA style**: ABC-first, typed, async-safe; black/ruff/mypy clean if available.
-4. **Don't break existing behaviour** for non-error paths.
-5. **Add a regression test**: the failing case becomes a pytest (see `tinysoa-test`).
-
-### tinySOA Constraint Enforcement During Fix
-
-- 4-space indent, `from __future__ import annotations`, full annotations.
-- Lifecycle via guarded `transition()`; illegal jumps raise `StateError`.
-- EventBus changes keep all 4 abstract methods + correct semantics.
-- Resources closed on ALL paths; `CancelledError` re-raised; tasks tracked.
-- Framework errors from `core/errors.py` for framework failures.
-- SOME/IP wire fields big-endian (only if touching `someip.py`).
-
-### Fix Cycle
-
-```
-Apply fix → PYTHONPATH=$PWD/src pytest tests/ → run repro → if fails, analyse → modify
-Maximum: 3 cycles. After 3 failed attempts → STOP (likely architectural issue).
-```
+## Phase 4: Verify + Two Parallel Sub-Agents
 
 ```bash
-PYTHONPATH=$PWD/src pytest tests/ -q
-ruff check src/ tests/ 2>/dev/null || true
-mypy --show-error-codes src/ 2>/dev/null || true
+bash .claude/scripts/test_gate.sh --unit
+bash .claude/scripts/test_gate.sh --integration
 ```
 
-### If Fix Fails 3 Times
+并行 spawn 两个 `general-purpose` 子代理：
+**Agent 1 根因解释器**（输入=症状/根因/diff/前后代码）：违反了哪条 tinySOA 不变量
+（TS11/TS12/TS14/TS15/TS17）→ 为什么存在该不变量 → 修复如何恢复 → 不修的长期影响 →
+哪条门禁/模式可防这类 bug → 同子系统同类模式。
+**Agent 2 修复验证器**（输入=症状/根因/diff）：根因被修（非症状）？所有错误路径正确、
+资源全路径释放、非错误路径未变？符合 TS？同文件/邻居文件同类 bug？最小化无 scope
+creep？输出 PASS/FAIL 每项。
 
-STOP. Report an architectural issue and alternative approaches.
+## Close
 
-## Phase 4: Verify
-
-### Build and Functional Test
-
-```bash
-cd tinySOA
-export PYTHONPATH=$PWD/src
-pytest -q tests
-ruff check src/ tests/ 2>/dev/null || true
-mypy --show-error-codes src/ 2>/dev/null || true
-# repro from Phase 1 now passing:
-PYTHONPATH=$PWD/src python -c "..."
-# example still runs:
-PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app --help
-```
-
-### Spawn Two Parallel Sub-Agents for Verification
-
-**Agent 1: Root Cause Explainer (subagent_type: general-purpose)**
-
-```
-You are a SOA architecture + Python asyncio debugging expert. A bug was just diagnosed and fixed in the tinySOA framework.
-
-## Diagnosis
-- Symptom: {FROM PHASE 1}
-- Root cause: {FROM PHASE 2}
-- Fix applied: {FROM PHASE 3}
-
-## Original problematic code:
-{BEFORE FIX}
-
-## Fixed code:
-{AFTER FIX}
-
-Please explain:
-1. **What SOA invariant was violated**: (lifecycle state-machine integrity / EventBus delivery contract / interceptor ordering / policy semantics / etc.)
-2. **Why this invariant exists**: (what would go wrong in a real SOA deployment if not enforced)
-3. **How the fix restores the invariant**: (mechanism)
-4. **Long-term impact if left unfixed**: (production effect)
-5. **Prevention strategies**: (pattern/test/check to catch this class)
-6. **Similar patterns in the codebase**: (where else)
-```
-
-**Agent 2: Fix Verifier (subagent_type: general-purpose)**
-
-```
-You are a tinySOA code reviewer verifying a bug fix.
-
-## Original problem
-- Symptom: {FROM PHASE 1}
-- Root cause: {FROM PHASE 2}
-
-## Fix applied
-{FULL DIFF}
-
-## Check:
-1. **Root cause addressed** (not just the symptom)
-2. **No regression** (all exception/async paths still handled; resources cleaned; non-error paths unchanged)
-3. **Style** (black/ruff/mypy clean; annotations; async-safe)
-4. **Completeness** (related paths needing the same fix — other EventBus impls, other lifecycle entry points, other policy states)
-5. **Minimal** (no overreach)
-
-Output: PASS / FAIL with details.
-```
-
-### Final Output
-
-```
-## Debug Report
-
-### Symptom
-{FROM PHASE 1}
-
-### Root Cause
-{FROM PHASE 2 — one sentence}
-
-### Fix
-{THE ACTUAL CODE CHANGE}
-
-### Verification
-- pytest: PASS/FAIL
-- ruff (if avail): clean/FAIL
-- mypy (if avail): clean/FAIL
-- Repro case: passing now
-- Root Cause Explanation: {Summary from Agent 1}
-- Fix Review: {PASS/FAIL from Agent 2}
-
-### Recommendations
-- [Follow-up actions]
-- [Similar patterns to check elsewhere]
-
-### EVOLUTION_REPORT for skill-evolution
-```
-
-## EVOLUTION_REPORT
-
-```
-EVOLUTION_REPORT {
-  skill: "tinysoa-debug"
-  task_summary: "Debugged <symptom>"
-  symptom_category: "import|test|type|lifecycle|eventbus|interceptor|policy|config|someip|async|leak|crash"
-  root_cause_type: "state_machine|eventbus_contract|interceptor_order|policy_semantics|config_merge|async_leak|cancelled_swallow|someip_mapping|..."
-  fix_cycles: N
-  fix_succeeded: true/false
-  component: "..."
-  similar_patterns_found: N
-}
-```
+报告按 workflow-contract §8：症状/根因/修复/gates（unit·integration·Agent1·Agent2）/
+stopping_reason/evidence/建议。
+修复验证通过后：**建议用户 `/tinysoa-pr`** 走提交准备（不自动链入）。
+**偏差两问**（规则缺失/误报/预算耗尽？哪个阶段浪费？）→ 命中则 append 一行到
+`.claude/evolution/deviations.jsonl`（fields: date, skill "tinysoa-debug", phase,
+constraint_id, kind R1-R7, evidence, suggestion）。正常零输出。

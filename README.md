@@ -21,8 +21,8 @@ uv venv .venv && source .venv/bin/activate && uv pip install pytest pytest-async
 PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.app
 
 # 5) 跑测试套件
-.venv/bin/python -m pytest tests/unit -q          # 单元测试 (72 个, <1s)
-.venv/bin/python -m pytest tests/ -q             # 全量 (131 个, ~48s)
+.venv/bin/python -m pytest tests/unit -q          # 单元测试（快速门禁）
+.venv/bin/python -m pytest tests/ -q             # 全量
 ```
 
 > `third_party/pysomeip` 通过 git submodule 引入，**不会打包进本项目仓库**。
@@ -32,7 +32,7 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 ## 目录结构
 - `src/tinysoa/`：核心源码（core/runtime/api/spi/policies/eventbus/obs 等）
 - `tests/`：测试用例
-- `examples/`：9 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
+- `examples/`：10 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
 - `third_party/`：第三方依赖（以 git submodule 形式引入）
   - `third_party/pysomeip/`：[pysomeip](https://github.com/afflux/pysomeip)，SOME/IP 协议栈（提供 `someip` 包），供 `src/tinysoa/eventbus/someip.py` 使用
 
@@ -169,23 +169,86 @@ async def resilient_invoke(ctx):
 - **TimeoutPolicy**：超时自动取消
 - **CircuitBreaker**：连续失败 N 次后熔断（OPEN），等待恢复窗口后半开试探（HALF_OPEN），成功则恢复（CLOSED）
 
-### 第五步：生命周期管理
+#### 用 ServiceProxy 组合调用
 
-用 `Container` 注册服务，用 `LifecycleManager` 管理启停：
+不想手工拼装时，`ServiceProxy` 把 invoker、拦截器链和三种策略收拢为一个入口：
 
 ```python
-from tinysoa.runtime.container import Container
-from tinysoa.runtime.lifecycle import LifecycleManager
+from tinysoa.runtime import ServiceProxy, ServiceProxyConfig
+
+proxy = ServiceProxy(
+    service,          # 含 methods 元数据的 Service
+    invoker,          # 任意 ServiceInvoker，例如 SomeIPMethodInvoker
+    ServiceProxyConfig(
+        timeout=1.0,      # 单次尝试超时
+        max_attempts=3,   # 含首次调用
+        interceptors=(TracingInterceptor(), MetricsInterceptor()),
+    ),
+)
+
+response = await proxy.call("say_hello", {"name": "Ada"})
+print(response.payload)
+```
+
+`call()` 返回 `Message`；熔断器在同一个 proxy 实例内跨调用共享状态。
+
+### 第五步：生命周期管理
+
+用 `Container` 注册服务，用 `LifecycleManager` 管理启停。服务可通过
+`ServiceDependency` 声明依赖，框架会按拓扑序启动、按反序关闭：
+
+```python
+from tinysoa.core.model import Service, ServiceDependency
+from tinysoa.runtime import Container, LifecycleManager
+
+engine = Service(name="engine", id=1, version="1.0.0")
+dashboard = Service(
+    name="dashboard",
+    id=2,
+    version="1.0.0",
+    dependencies=[ServiceDependency(engine.id)],
+)
 
 container = Container()
-container.add_service(service)
+container.add_service(engine)
+container.add_service(dashboard)
 
 lifecycle = LifecycleManager(container)
-lifecycle.start_service(service.id)     # REGISTERED → RUNNING
+lifecycle.start_all()      # engine → dashboard（依赖优先）
 # ... 你的业务逻辑 ...
-lifecycle.stop_service(service.id)      # RUNNING → STOPPED
-lifecycle.terminate_service(service.id) # → TERMINATED
+lifecycle.stop_all()       # dashboard → engine（反序）
+lifecycle.terminate_all()  # → TERMINATED
 ```
+
+需要单独控制某个服务时仍可使用 `start_service(id)` / `stop_service(id)`。
+`LifecycleManager(container, strict_dependencies=True)` 会拒绝在必需依赖尚未
+`RUNNING` 时启动服务；`DependencyResolver` 另外提供 `startup_order()` /
+`startup_layers()` / `shutdown_order()`，便于自行编排并行启动。
+
+#### 控制面事件与依赖等待（可选）
+
+生命周期事件不经过业务 `EventBus`，而是使用进程内、强类型的具体分发器
+（没有 ABC、没有序列化、没有网络传输）：
+
+```python
+from tinysoa.runtime import (
+    DependencyCoordinator,
+    InternalEventDispatcher,
+    LifecycleManager,
+)
+
+dispatcher = InternalEventDispatcher()
+lifecycle = LifecycleManager(container, internal_events=dispatcher)
+
+# 异步生命周期方法会发布 SERVICE_READY / SERVICE_STOPPED / DEPENDENCY_* 事件
+await lifecycle.astart_all()
+
+# 远程依赖：先订阅事件，再用本地状态快照补齐已满足的依赖
+coordinator = DependencyCoordinator(dashboard, container, dispatcher)
+await coordinator.wait_for_dependencies()   # 超时取 ServiceDependency.timeout_s
+```
+
+同步的 `start_all()` 保持原语义且不发布事件；需要控制面事件时使用 `astart_all()`。
 
 ### 完整可运行示例
 
@@ -229,6 +292,7 @@ make -C examples topologies
 
 ## 主要能力
 - 运行时容器与生命周期管理
+- 控制面健康监控（`HealthMonitor`：`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
 - 拦截器/插件（日志、指标、追踪）
 - 配置系统（schema + loader）
 - 策略库：超时、重试、熔断（支持 backoff 与抖动）
@@ -257,6 +321,13 @@ AGENT_CMD='<your-agent-command>' make agent-flow ARGS="--issue 123"
 
 - CI 门禁与发布：[docs/ci-cd.md](docs/ci-cd.md)
 - Agent 适配契约与流程：[docs/agent-flow.md](docs/agent-flow.md)
+- Agent 工作流入口：[CLAUDE.md](CLAUDE.md)（环境/命令/skill 地图）与
+  [.claude/README.md](.claude/README.md)（skills / references / scripts / agents / evolution）
+- Agent 门禁脚本：
+  `bash .claude/scripts/style_gate.sh`（风格）、`bash .claude/scripts/test_gate.sh`
+  （测试）、`bash .claude/scripts/check_docs.sh`（文档一致性）、
+  `bash .claude/scripts/check_skills.sh`（skill 治理）、
+  `bash .claude/scripts/gate_selftest.sh`（门禁自测）
 
 ## 使用 uv 运行测试
 如你本地使用 uv 管理环境，推荐以下两种方式运行测试：

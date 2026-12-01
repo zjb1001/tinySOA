@@ -8,7 +8,7 @@ dashboard once a full set of readings has arrived.
 Run (``PYTHONPATH`` set so both ``someip`` and ``tinysoa`` resolve; from this
 directory):
 
-    export PYTHONPATH=$REPO/src:$REPO/tinySOA/src
+    export PYTHONPATH=$REPO/src:$REPO/third_party/pysomeip/src
     python -m examples.someip_pubsub_many_pubs_one_sub.subscriber_aggregator                       # run forever
     python -m examples.someip_pubsub_many_pubs_one_sub.subscriber_aggregator --count 9             # stop after 9 readings
 
@@ -27,15 +27,8 @@ from typing import Awaitable, Callable, Dict, List
 from tinysoa.eventbus.message import EventMessage
 from tinysoa.eventbus.someip import SomeIPEventBus
 
-from ._common import (
-    LOCAL_IP,
-    LOG_LEVELS,
-    SENSOR_MAPPINGS,
-    SENSORS,
-    SensorSpec,
-    configure_logging,
-    install_quiet_teardown,
-)
+from .demo_support import LOG_LEVELS, configure_logging, install_quiet_teardown
+from .sensor_contract import LOCAL_IP, SENSOR_MAPPINGS, SENSORS, SensorSpec
 
 logger = logging.getLogger("someip.demo.aggregator")
 
@@ -130,15 +123,16 @@ async def main(argv=None) -> int:
         SENSOR_MAPPINGS, local_ip=LOCAL_IP, publisher_port=args.port, is_publisher=False
     )
     aggregator = SensorAggregator(SENSORS)
-    subscriptions: List = []
+    subscribers: List = []
 
     logger.info("starting aggregator on %s, port base %d", LOCAL_IP, args.port)
     await bus.start()
     logger.info("SOME/IP stack initialized; discovering sensors via SD...")
 
     for key, spec in SENSORS.items():
-        sub = bus.subscribe(spec.topic, aggregator.make_handler(key))
-        subscriptions.append(sub)
+        subscriber = bus.subscriber(spec.topic, aggregator.make_handler(key))
+        await bus.register(subscriber)
+        subscribers.append(subscriber)
         logger.info("subscribed to %s (service 0x%04x)", spec.topic, spec.service_id)
 
     try:
@@ -148,8 +142,8 @@ async def main(argv=None) -> int:
         logger.info("shutdown signal received")
     finally:
         logger.info("cleaning up subscriptions...")
-        for sub in subscriptions:
-            bus.unsubscribe(sub)
+        for subscriber in subscribers:
+            await bus.unregister(subscriber)
         await bus.stop()
         logger.info(
             "aggregator stopped after %d total reading(s)", aggregator.total_readings()

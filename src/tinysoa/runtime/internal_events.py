@@ -134,6 +134,28 @@ class InternalEvent:
         )
 
     @classmethod
+    def service_unhealthy(
+        cls,
+        service_id: int,
+        *,
+        instance_id: Optional[int] = None,
+        message: str = "",
+        **details: Any,
+    ) -> "InternalEvent":
+        """Build a health fact: the service is no longer healthy."""
+        payload: Dict[str, Any] = {"health": "unhealthy"}
+        if message:
+            payload["message"] = message
+        payload.update(details)
+        return cls(
+            event_type=InternalEventType.SERVICE_UNHEALTHY,
+            source_service_id=service_id,
+            related_service_id=service_id,
+            related_instance_id=instance_id,
+            details=payload,
+        )
+
+    @classmethod
     def dependency_satisfied(
         cls,
         service_id: int,

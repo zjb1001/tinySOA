@@ -3,8 +3,9 @@
 > 本文定义 tinySOA 作为“服务运行时”的治理边界：数据面负责业务消息，控制面负责运行时状态；
 > **控制面事件契约是框架的治理 API**。
 >
-> **实现状态 (2026-11-25)**: 事件契约、`InternalEventDispatcher`、
-> `DependencyCoordinator` 与生命周期异步发布已落地；SD / 健康 / 配置发布者待接入。
+> **实现状态 (2026-12-01)**: 事件契约、`InternalEventDispatcher`、
+> `DependencyCoordinator`、生命周期异步发布与 `HealthMonitor` 健康事实发布已落地；
+> SD / 配置 / degraded 发布者待接入。
 > 可运行案例：[local_dependency_events](../examples/local_dependency_events/README.md)。
 
 ## 1. 为什么需要这一层
@@ -100,11 +101,11 @@ INSTANCE_LOST       →    DegradedMode / 重启策略
 | `INSTANCE_DISCOVERED` | 远程实例可见 |
 | `INSTANCE_LOST` | 远程实例不可见 |
 | `SERVICE_DEGRADED` | 核心可用、部分能力降级 |
-| `SERVICE_UNHEALTHY` | 服务异常 |
+| `SERVICE_UNHEALTHY` | 服务异常（`HealthMonitor` 已接入） |
 | `CONFIG_CHANGED` | 配置已变更 |
 
-其中 `SERVICE_DEGRADED` / `SERVICE_UNHEALTHY` / `CONFIG_CHANGED` 目前已有契约，
-发布者待接入。
+其中 `SERVICE_UNHEALTHY` 已由 `HealthMonitor` 按状态迁移发布；`SERVICE_DEGRADED` /
+`CONFIG_CHANGED` 目前已有契约，发布者待接入。
 
 新增一个事件类型，意味着框架要对该状态的语义、时序和幂等性负责；
 删除一个事件类型，意味着框架无法再治理该关注点。
@@ -159,7 +160,12 @@ SD Adapter **不知道任何订阅者**。新增订阅者是加法，不是修�
 | 事件契约 | `InternalEvent` / `InternalEventType` | 强类型、不可变、进程内 |
 | 投递机制 | `InternalEventDispatcher` | 订阅、有序分发、异常隔离、有界历史 |
 | 依赖策略 | `DependencyCoordinator` | 必需/可选、快照 + 事件、超时 |
+| 健康策略 | `HealthMonitor` | 周期检查、状态迁移去重、`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY` |
 | 远程发现 | SOME/IP SD 适配器（待接入） | 发布 `INSTANCE_DISCOVERED` / `INSTANCE_LOST` |
+
+`HealthMonitor` 只对 `RUNNING` 服务发布健康事实；`STOPPED` / `TERMINATED` 由生命周期
+`SERVICE_STOPPED` 负责，避免同一状态出现两个事实。`check_once` 不可重入：订阅者内重入
+会被忽略，防止事实乱序；发布被取消时未投递事实回滚，由下一次检查重新发布。
 
 同步的 `start_all()` 保持原语义且不发布事件；需要控制面事实时使用 `astart_all()`。
 这是刻意的：**事件发布是异步路径的职责**，不在同步状态机里做 fire-and-forget。

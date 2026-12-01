@@ -3,6 +3,7 @@
 from .container import Container
 from .coordinator import DependencyCoordinator
 from .dependency import DependencyResolver
+from .health_monitor import HealthMonitor
 from .internal_events import (
     InternalEvent,
     InternalEventDispatcher,
@@ -26,6 +27,7 @@ __all__ = [
     "DependencyResolver",
     "HealthChecker",
     "HealthCheckResult",
+    "HealthMonitor",
     "HealthStatus",
     "InternalEvent",
     "InternalEventDispatcher",

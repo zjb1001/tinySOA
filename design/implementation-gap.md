@@ -2,10 +2,13 @@
 
 > 设计→实现映射的唯一信息源。设计文档本身保持独立，仅描述目标架构（What & Why）。本文档描述当前代码实现了什么、如何逐步收敛到设计目标、以及架构决策记录。
 
-**最后更新**: 2026-11-25
+**最后更新**: 2026-12-01
 
-## 0. 近期进展 (2026-11)
+## 0. 近期进展 (2026-11 / 2026-12)
 
+- **健康监控接入控制面**：新增 `HealthMonitor`，周期性调用 `HealthChecker`，
+  在 HEALTHY→UNHEALTHY 时发布 `SERVICE_UNHEALTHY`，在恢复时发布
+  `SERVICE_READY(recovered=True)`；重复状态不重复发布，checker 异常按单个服务隔离。
 - **总线拥有注册生命周期**：`bus.register/unregister` 成为唯一控制面动作，
   `TopicPublisher` / `TopicSubscriber` 退化为携带 topic/handler 的句柄
   （未注册调用 `publish()` 抛 `StateError`）。
@@ -175,7 +178,7 @@
 | `InternalEventDispatcher` | ✅ 具体进程内分发器：有序分发、异常隔离、有界历史；无 ABC / 无序列化 / 无 start-stop | — | 见 ADR-005 |
 | `InternalEventBus` ABC | — (不做) | 内部事件只有内存一种实现，ABC 无第二个实现 | 需要跨进程控制面时再引入接口 |
 | `DependencyCoordinator` | ✅ 订阅先行 + 本地快照 + `timeout_s` 超时 | 运行期掉线监控未实现 | Phase 3: 长驻 HealthMonitor |
-| `HealthMonitor` | ❌ | 当前用 LifecycleManager.check_health() 替代 | Phase 3 |
+| `HealthMonitor` | ✅ 常驻健康检查 + 状态迁移发布 `SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY` | 无 DEGRADED 发布；无远程实例健康 | Phase 3: 接入 degraded 策略 |
 
 ---
 
@@ -201,6 +204,7 @@ Phase 2 (v0.2 — 收敛目标)
   → 策略与 InterceptorChain 集成
 
 Phase 3 (v0.3 — 生产级)
+  ✅ HealthMonitor → 健康事实发布 (2026-12)
   → 三方法 Interceptor 接口 (before/after/on_error)
   → 完整 8 个内置拦截器
   → TraceContextHeader 注入 (26B Payload)

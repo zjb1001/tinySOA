@@ -237,4 +237,4 @@ Phase 4 (v1.0 — 生态)
 | [08-best-practices](08-best-practices.md) | 项目结构、开发流程、代码示例 | 示例 API (@Service/@rpc/Proxy) 为设计目标而非当前可用 |
 | [09-internal-event-model](09-internal-event-model.md) | InternalEventBus、12 事件类型、事件驱动模式 | 契约 + 具体分发器 + Lifecycle/Dependency 接入已实现；SD/健康/配置发布者未接入；不引入 ABC (ADR-005) |
 | [10-control-plane-governance](10-control-plane-governance.md) | 数据面/控制面、事实/命令、治理边界 | 已文档化；SD/健康/配置发布者待接入 |
-| [testing-framework](../TESTING.md) | 测试分层、pytest 配置、CI 形状 | 已移出 design/；131 tests 可运行 |
+| [testing-framework](../TESTING.md) | 测试分层、pytest 配置、CI 形状 | 已移出 design/；unit/integration/examples/system 分层可运行，以 `make ci` 为准 |

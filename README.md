@@ -3,6 +3,20 @@
 tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务架构实现。本目录归拢了与 tinySOA 相关的所有源码、测试与示例。
 
 - 设计文档目录：`design/`
+- 设计→实现差距的单一信息源：[design/implementation-gap.md](design/implementation-gap.md)
+- Agent 工作流入口：[CLAUDE.md](CLAUDE.md)
+
+## 当前进度（2026-12）
+
+| 阶段 | 状态 | 已落地 / 下一步 |
+|---|---|---|
+| Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、控制面事件 ✅；`@Service` 装饰器、SD 全量发现、配置 schema 扩展待做 |
+| Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
+| Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
+
+详细的能力映射与收敛路径见 [design/implementation-gap.md](design/implementation-gap.md)；
+控制面边界见 [design/10-control-plane-governance.md](design/10-control-plane-governance.md)。
 
 ## 快速搭建
 
@@ -30,14 +44,14 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 > pysomeip 自身无第三方依赖（仅 Python 标准库 + asyncio）。
 
 ## 目录结构
-- `src/tinysoa/`：核心源码（core/runtime/api/spi/policies/eventbus/obs 等）
+- `src/tinysoa/`：核心源码（core/runtime/api/spi/policies/eventbus/obs/config）
 - `tests/`：测试用例
 - `examples/`：10 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
 - `third_party/`：第三方依赖（以 git submodule 形式引入）
   - `third_party/pysomeip/`：[pysomeip](https://github.com/afflux/pysomeip)，SOME/IP 协议栈（提供 `someip` 包），供 `src/tinysoa/eventbus/someip.py` 使用
 
 ## 第三方依赖（third_party）
-SOME/IP 协议栈以 git submodule 形式引入 `third_party/pysomeip`（[afflux/pysomeip](https://github.com/afflux/pysomeip)，安装名为 `someip` 包）。`src/tinysoa/eventbus/someip.py` 通过它实现 SOME/IP 事件总线，与内存版 `InMemoryEventBus`、开发用 `TCPEventBus` 并列为本项目支持的协议栈之一。
+SOME/IP 协议栈以 git submodule 形式引入 `third_party/pysomeip`（[afflux/pysomeip](https://github.com/afflux/pysomeip)，安装名为 `someip` 包）。`src/tinysoa/eventbus/someip.py` 通过它实现 SOME/IP 事件总线；与内存版 `InMemoryEventBus`（LOCAL）、TCP broker（BROKER，`BrokerEventBus` / `TCPEventBus`）并列为本项目支持的三种拓扑之一（PEER）。
 
 **首次克隆本仓库后**，需初始化 submodule 才能拿到 `someip` 源码：
 
@@ -268,6 +282,11 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 
 ### 下一步
 
+- 看 [examples/local_dependency_events/](examples/local_dependency_events/) 了解**依赖事件 + 控制面**
+- 看 [src/tinysoa/runtime/health_monitor.py](src/tinysoa/runtime/health_monitor.py) 与
+  [tests/unit/test_health_monitor.py](tests/unit/test_health_monitor.py) 了解**健康事实**
+- 看 [design/10-control-plane-governance.md](design/10-control-plane-governance.md) 了解
+  **数据面/控制面边界**
 - 看 `examples/local_interceptor_auth/app.py` 了解如何写**自定义拦截器**（认证 + 优先级排序 + 短路）
 - 看 `examples/tcp_pubsub_one_pub_many_subs/` 了解 **TCPEventBus 多进程发布/订阅**
 - 看 `examples/someip_pubsub_one_pub_many_subs/` 了解 **SOME/IP 跨进程发布/订阅**
@@ -291,12 +310,15 @@ make -C examples topologies
 ```
 
 ## 主要能力
-- 运行时容器与生命周期管理
-- 控制面健康监控（`HealthMonitor`：`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
-- 拦截器/插件（日志、指标、追踪）
-- 配置系统（schema + loader）
-- 策略库：超时、重试、熔断（支持 backoff 与抖动）
-- 事件总线：内存版 InMemoryEventBus 与开发用 TCPEventBus
+- **运行时**：`Container`、`LifecycleManager`（Hook + 依赖感知启停）、`DependencyResolver`、`ServiceProxy`
+- **控制面**：`InternalEventDispatcher` 强类型事实、`DependencyCoordinator` 快照+事件等待、
+  `HealthMonitor` 健康事实（`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
+- **事件总线**：`InMemoryEventBus`（LOCAL）、TCP broker（BROKER）、`SomeIPEventBus`（PEER）；
+  bus 拥有注册生命周期，应用层使用 `publisher` / `subscriber` 门面
+- **SOME/IP**：`SomeIPEventBus`、`SomeIPMethodInvoker` / `SomeIPMethodDispatcher`、
+  `SomeIPService` 统一 publisher/subscriber/method 门面
+- **横切**：拦截器/插件（日志、指标、追踪、Auth）、Retry/Timeout/CircuitBreaker
+- **配置与观测**：`ConfigLoader` / schema、事件总线工厂、Metrics/Tracing
 
 策略使用示例：
 ```python

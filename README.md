@@ -292,6 +292,7 @@ make -C examples topologies
 
 ## 主要能力
 - 运行时容器与生命周期管理
+- 控制面健康监控（`HealthMonitor`：`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
 - 拦截器/插件（日志、指标、追踪）
 - 配置系统（schema + loader）
 - 策略库：超时、重试、熔断（支持 backoff 与抖动）
@@ -320,6 +321,13 @@ AGENT_CMD='<your-agent-command>' make agent-flow ARGS="--issue 123"
 
 - CI 门禁与发布：[docs/ci-cd.md](docs/ci-cd.md)
 - Agent 适配契约与流程：[docs/agent-flow.md](docs/agent-flow.md)
+- Agent 工作流入口：[CLAUDE.md](CLAUDE.md)（环境/命令/skill 地图）与
+  [.claude/README.md](.claude/README.md)（skills / references / scripts / agents / evolution）
+- Agent 门禁脚本：
+  `bash .claude/scripts/style_gate.sh`（风格）、`bash .claude/scripts/test_gate.sh`
+  （测试）、`bash .claude/scripts/check_docs.sh`（文档一致性）、
+  `bash .claude/scripts/check_skills.sh`（skill 治理）、
+  `bash .claude/scripts/gate_selftest.sh`（门禁自测）
 
 ## 使用 uv 运行测试
 如你本地使用 uv 管理环境，推荐以下两种方式运行测试：

@@ -1,0 +1,16 @@
+# tinySOA repo skill-evolution 配置（消费者：/skill-evolution）
+repo: tinySOA
+source: .claude/evolution/deviations.jsonl
+tracker: .claude/evolution/tracker.md
+categories:
+  R1: 规则缺失（tinysoa-constraints 应增补）
+  R2: 规则错误（constraints 条目不对）
+  R3: 误报（style_gate/评审误报）
+  R4: 流程过重（阶段/预算不合理）
+  R5: 覆盖缺口（skill 边界/内容缺失）
+  R6: 工具失效（脚本/第三方工具问题）
+  R7: 其他（含用户偏好）
+sink: .claude/evolution/tracker.md
+policy: suggest-only      # 只出建议；改动需人工确认后落 tracker/changelog
+telemetry: false         # 正常运行零输出；仅偏差事件追加一行
+write_path: closing-step # 各 skill 收尾固定动作追加（非运行中自愿写）

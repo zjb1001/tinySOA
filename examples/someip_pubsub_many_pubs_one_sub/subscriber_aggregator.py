@@ -8,7 +8,7 @@ dashboard once a full set of readings has arrived.
 Run (``PYTHONPATH`` set so both ``someip`` and ``tinysoa`` resolve; from this
 directory):
 
-    export PYTHONPATH=$REPO/src:$REPO/tinySOA/src
+    export PYTHONPATH=$REPO/src:$REPO/third_party/pysomeip/src
     python -m examples.someip_pubsub_many_pubs_one_sub.subscriber_aggregator                       # run forever
     python -m examples.someip_pubsub_many_pubs_one_sub.subscriber_aggregator --count 9             # stop after 9 readings
 

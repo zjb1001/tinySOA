@@ -93,6 +93,11 @@ async def main():
 - `@rpc` 装饰器将协程方法绑定到 SOME/IP `method_id`，自动完成序列化/反序列化。
 - `eventgroup(...)` 基于 `SimpleEventgroup`，支持周期性通知与一次性通知。
 
+> **实现状态 (2026-12)**：`@Service` / `@rpc` 已在 `tinysoa.declarative` 落地，
+> 提供 `service_descriptor()` / `service_metadata()` / `register()` / `start()` /
+> `stop()`；`start/stop` 可传入 `LifecycleManager` 以复用依赖门禁、hooks 与控制面事件。
+> `eventgroup` 与 `bind` 传输绑定尚未实现，属于后续 SOME/IP 门面迭代。
+
 ## 4. 客户端代理（Client / Proxy）
 
 代理负责：发现可用实例、选择端点、发起调用、处理重试与超时、上下文传播。`ServiceProxy` 构建在 EventBus 和 InterceptorChain 之上，提供统一的 RPC 调用接口。

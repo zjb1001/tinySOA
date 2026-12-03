@@ -40,6 +40,7 @@ SOMEIP_ONE_PUB_ONE_SUB := $(SELF_DIR)someip_pubsub_one_pub_one_sub/
 SOMEIP_ONE_PUB_MANY_SUBS := $(SELF_DIR)someip_pubsub_one_pub_many_subs/
 SOMEIP_MANY_PUBS_ONE_SUB := $(SELF_DIR)someip_pubsub_many_pubs_one_sub/
 SOMEIP_CALL := $(SELF_DIR)someip_method_call/
+SOMEIP_SIGNAL := $(SELF_DIR)someip_method_signal_message/
 
 # =========================================================================
 # Help
@@ -70,6 +71,8 @@ help: ## 显示帮助
 	@echo "=== SOME/IP RPC ==="
 	@echo "  make smoke-calc                 冒烟：Calculator RPC"
 	@echo "  make tmux-calc                  tmux：Calculator RPC"
+	@echo "  make smoke-signal-message       冒烟：Signal → Message method call"
+	@echo "  make tmux-signal-message        tmux：Signal → Message method call"
 	@echo ""
 	@echo "=== 全局 ==="
 	@echo "  make start-all                   后台启动所有常驻示例组"
@@ -120,12 +123,18 @@ tmux-dependency-events: ## tmux 可视化依赖事件案例
 # =========================================================================
 # SOME/IP RPC
 # =========================================================================
-.PHONY: smoke-calc tmux-calc
+.PHONY: smoke-calc tmux-calc smoke-signal-message tmux-signal-message
 smoke-calc: ## SOME/IP Calculator RPC 冒烟
 	@$(MAKE) -C $(SOMEIP_CALL) smoke
 
 tmux-calc: ## tmux 可视化 Calculator RPC
 	@$(MAKE) -C $(SOMEIP_CALL) tmux
+
+smoke-signal-message: ## SOME/IP Signal → Message method call 冒烟
+	@$(MAKE) -C $(SOMEIP_SIGNAL) smoke
+
+tmux-signal-message: ## tmux 可视化 Signal → Message method call
+	@$(MAKE) -C $(SOMEIP_SIGNAL) tmux
 
 # =========================================================================
 # TCP broker
@@ -203,7 +212,7 @@ status-all: ## 查看全部示例组状态
 	@echo "=== someip_pubsub_one_pub_many_subs ==="; $(MAKE) --no-print-directory -C $(SOMEIP_ONE_PUB_MANY_SUBS) status
 	@echo "=== someip_pubsub_many_pubs_one_sub ==="; $(MAKE) --no-print-directory -C $(SOMEIP_MANY_PUBS_ONE_SUB) status
 
-smoke-all: echo interceptors topologies smoke-pubsub-one-pub-many-subs smoke-someip-one-pub-one-sub smoke-someip-one-pub-many-subs smoke-someip-many-pubs-one-sub smoke-vdp smoke-dependency-events smoke-calc ## 顺序跑稳定冒烟组
+smoke-all: echo interceptors topologies smoke-pubsub-one-pub-many-subs smoke-someip-one-pub-one-sub smoke-someip-one-pub-many-subs smoke-someip-many-pubs-one-sub smoke-vdp smoke-dependency-events smoke-calc smoke-signal-message ## 顺序跑稳定冒烟组
 	@echo ">> 所有冒烟测试完成"
 
 clean-all: stop-all ## 停止全部进程并清理产物
@@ -217,5 +226,6 @@ clean-all: stop-all ## 停止全部进程并清理产物
 	@$(MAKE) -C $(SOMEIP_ONE_PUB_MANY_SUBS) clean 2>/dev/null || true
 	@$(MAKE) -C $(SOMEIP_MANY_PUBS_ONE_SUB) clean 2>/dev/null || true
 	@$(MAKE) -C $(SOMEIP_CALL) clean 2>/dev/null || true
+	@$(MAKE) -C $(SOMEIP_SIGNAL) clean 2>/dev/null || true
 	@rm -f $(SELF_DIR)*.pid $(SELF_DIR)*.log
 	@echo ">> 全局清理完成"

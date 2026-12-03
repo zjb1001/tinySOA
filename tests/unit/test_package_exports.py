@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import tinysoa
 import tinysoa.api as api
 import tinysoa.core as core
 import tinysoa.obs as obs
 import tinysoa.runtime as runtime
 import tinysoa.spi as spi
+
+
+def test_root_declarative_exports() -> None:
+    assert callable(tinysoa.Service)
+    assert callable(tinysoa.service)
+    assert callable(tinysoa.rpc)
 
 
 def test_runtime_facade_exports() -> None:

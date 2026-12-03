@@ -50,6 +50,7 @@ make -C examples smoke-all
 | `someip_pubsub_one_pub_many_subs` | PEER | 1 pub + N sub | `someip_pubsub_one_pub_many_subs.{publisher,subscriber}` | 1 pub → N subs：同一服务多订阅者 |
 | `someip_pubsub_many_pubs_one_sub` | PEER | 3 pub + 1 agg | `someip_pubsub_many_pubs_one_sub.*` | N pubs → 1 sub：多服务发现、聚合仪表盘 |
 | `someip_method_call` | PEER | server + client | `someip_method_call.{server,client}` | SOME/IP RPC（`SomeIPService` 门面） |
+| `someip_method_signal_message` | PEER | server + client | `someip_method_signal_message.{server,client}` | Signal → Message 封装 + 声明式 `@Service` SOME/IP method |
 
 应用层推荐使用门面；注册状态属于 bus，句柄只携带 topic/handler：
 
@@ -98,6 +99,8 @@ make -C examples tmux-someip-one-pub-many-subs
 make -C examples smoke-someip-one-pub-many-subs
 make -C examples tmux-someip-many-pubs-one-sub
 make -C examples smoke-calc
+make -C examples smoke-signal-message
+make -C examples tmux-signal-message
 
 # 全局
 make -C examples smoke-all

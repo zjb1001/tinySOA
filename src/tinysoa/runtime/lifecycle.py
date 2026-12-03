@@ -93,6 +93,19 @@ class LifecycleManager:
         """Return the optional control-plane event dispatcher."""
         return self._internal_events
 
+    @property
+    def container(self) -> Container:
+        """Return the container this manager controls."""
+        return self._container
+
+    def ensure_dependencies(self, service: Service) -> None:
+        """Reject starting ``service`` before its local required dependencies run.
+
+        Dependencies that are not registered locally are assumed to be remote
+        and are validated by service discovery instead.
+        """
+        self._ensure_dependencies(service)
+
     def add_on_start_hook(self, hook: LifecycleHook) -> None:
         """Add a hook to be called after service starts."""
         self._on_start_hooks.append(hook)
@@ -186,6 +199,27 @@ class LifecycleManager:
         service = self._container.get_service(service_id)
         if service is not None:
             await self._publish_ready(service)
+
+    async def apublish_ready(self, service: Service) -> None:
+        """Publish ``SERVICE_READY`` for a service that is already RUNNING."""
+        if service.status is not ServiceStatus.RUNNING:
+            raise StateError(
+                f"service {service.name!r} must be RUNNING to publish READY"
+            )
+        await self._publish_ready(service)
+
+    async def apublish_stopped(
+        self, service: Service, *, terminated: bool = False
+    ) -> None:
+        """Publish ``SERVICE_STOPPED`` for a service already STOPPED/TERMINATED."""
+        if service.status not in (
+            ServiceStatus.STOPPED,
+            ServiceStatus.TERMINATED,
+        ):
+            raise StateError(
+                f"service {service.name!r} must be STOPPED to publish STOPPED"
+            )
+        await self._publish_stopped(service, terminated=terminated)
 
     async def astop_service(self, service_id: int) -> None:
         """Stop a service and publish ``SERVICE_STOPPED`` / dependency events."""

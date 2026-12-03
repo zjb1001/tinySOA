@@ -6,6 +6,10 @@
 
 ## 0. 近期进展 (2026-11 / 2026-12)
 
+- **声明式服务 API**：新增 `@Service` / `@rpc`（`tinysoa.declarative`），自动生成
+  `Service` / `Method` 描述符，提供 `service_descriptor()` / `service_metadata()` /
+  `register()` / `start()` / `stop()`；`start/stop` 可复用 `LifecycleManager` 的依赖门禁、
+  hooks 与控制面事件。首版不含 `eventgroup` 与传输绑定。
 - **健康监控接入控制面**：新增 `HealthMonitor`，周期性调用 `HealthChecker`，
   在 HEALTHY→UNHEALTHY 时发布 `SERVICE_UNHEALTHY`，在恢复时发布
   `SERVICE_READY(recovered=True)`；重复状态不重复发布，checker 异常按单个服务隔离。
@@ -55,7 +59,10 @@
 
 **设计目标**: `@Service` 装饰器声明式 API。
 **当前实现**: `Container.add_service(Service(...))` 命令式 API。
-**决策**: 命令式 API 是正确的底层基础。`@Service` 作为其语法糖在 Phase 2 实现——装饰器内部完成 Service 构建 + Container 注册 + 生命周期方法生成。
+**决策**: 命令式 API 是正确的底层基础。`@Service` 作为其语法糖已在 2026-12 落地
+（`tinysoa.declarative`）：完成 Service 构建、`@rpc` 方法发现、Container 注册与
+`on_start` / `on_stop` 生命周期；有 container 时经 `LifecycleManager` 启停，复用其依赖
+门禁、hooks 与控制面事件。`eventgroup` 与传输绑定留到 SOME/IP 门面迭代。
 
 ### ADR-005: 控制面事件用具体分发器，不引入第二个 EventBus ABC
 
@@ -138,7 +145,7 @@
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
 | `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现 | Phase 2: 本地/EventBus 实现 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
-| `@Service` / `@rpc` 装饰器 | ❌ | — | Phase 2 |
+| `@Service` / `@rpc` 装饰器 | ✅ `tinysoa.declarative`：Service 构建 + 方法发现 + Container 注册 + on_start/on_stop | eventgroup / 传输绑定未接入 | 后续与 SomeIPService 对齐 |
 | `ServiceProxy` | ✅ 组合 `ServiceInvoker` + `InterceptorChain` + Retry/Timeout/CircuitBreaker | 无负载均衡/多实例故障转移 | Phase 3 |
 | `CallContext` / `ContextManager` | ❌ | — | Phase 2 |
 
@@ -196,7 +203,7 @@ Phase 1 (v0.1 — 当前)
 
 Phase 2 (v0.2 — 收敛目标)
   ✅ InternalEventDispatcher → 驱动生命周期与依赖通知 (2026-11)
-  → @Service 装饰器 → Container 的命令式封装
+  ✅ @Service 装饰器 → Container 的声明式封装 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
   → SOME/IP SD 集成 → 分布式服务发现
   → Config schema 扩展 → 匹配设计 YAML 结构

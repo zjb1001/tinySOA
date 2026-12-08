@@ -6,7 +6,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tinysoa.core.errors import BusinessError, RateLimitExceededError, ValidationError
+from tinysoa.core.errors import (
+    BusinessError,
+    InvalidMethodIdentityError,
+    RateLimitExceededError,
+    ValidationError,
+)
 from tinysoa.core.model import Message, Method, Service
 from tinysoa.obs.interceptors import (
     AuthInterceptor,
@@ -164,6 +169,25 @@ async def test_per_method_isolation() -> None:
     isolated = _context(service=other_service)
     await limiter.intercept(isolated, _terminal)
     assert isolated.error is None
+
+
+async def test_conflicting_method_identity_rejected_without_token_use() -> None:
+    limiter = RateLimitInterceptor(rate=1, burst=1, clock=FakeClock())
+
+    conflict = InvocationContext(
+        service=SERVICE,
+        method=Method("mul", 1),  # name says mul, id says add
+        request=Message(payload={}),
+    )
+    await limiter.intercept(conflict, _terminal)
+    assert isinstance(conflict.error, InvalidMethodIdentityError)
+    assert isinstance(conflict.error, BusinessError)
+
+    # The rejected invocation must not consume either method's token.
+    for method_name in ("add", "mul"):
+        context = _context(method_name)
+        await limiter.intercept(context, _terminal)
+        assert context.error is None
 
 
 async def test_per_service_shares_methods() -> None:

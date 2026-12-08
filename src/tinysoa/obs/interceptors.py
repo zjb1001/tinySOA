@@ -12,7 +12,11 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from tinysoa.core.errors import RateLimitExceededError, ValidationError
+from tinysoa.core.errors import (
+    InvalidMethodIdentityError,
+    RateLimitExceededError,
+    ValidationError,
+)
 from tinysoa.obs.metrics import MetricsCollector, get_metrics_collector
 from tinysoa.obs.tracing import TracingInterceptor
 from tinysoa.spi.interceptor import Interceptor, InvocationContext, Invoker
@@ -202,26 +206,34 @@ class RateLimitInterceptor(Interceptor):
         self, context: InvocationContext, next_invoker: Invoker
     ) -> None:
         if self._per_method:
-            # Resolve the canonical method from the service descriptor; never
-            # trust caller-supplied id/name fields for bucket identity.
-            canonical_id: Optional[int] = None
+            # Resolve identity from the service descriptor; never trust
+            # caller-supplied id/name fields for bucket identity.
             methods = getattr(context.service, "methods", ())
-            for candidate in methods:
-                if candidate.id == context.method.id:
-                    canonical_id = candidate.id
-                    break
-            if canonical_id is None:
-                name = context.method.name
-                if isinstance(name, str):
-                    for candidate in methods:
-                        if candidate.name == name:
-                            canonical_id = candidate.id
-                            break
-            # A method that cannot be resolved is still bounded: all unknown
-            # methods of one service share a single fallback bucket.
+            by_id = next(
+                (item for item in methods if item.id == context.method.id),
+                None,
+            )
+            name = context.method.name
+            by_name = (
+                next((item for item in methods if item.name == name), None)
+                if isinstance(name, str)
+                else None
+            )
+            if by_id is not None and by_name is not None and by_id.id != by_name.id:
+                # Invokers differ on id-vs-name precedence; charging either
+                # bucket would let a forged Method bypass the other.
+                context.set_error(
+                    InvalidMethodIdentityError(
+                        f"ambiguous method identity for "
+                        f"{context.service.name}.{context.method.name!r}"
+                    )
+                )
+                return
+            canonical = by_id if by_id is not None else by_name
+            # Unknown methods of one service share a single bounded bucket.
             key: _BucketKey = (
                 context.service.id,
-                canonical_id if canonical_id is not None else -1,
+                canonical.id if canonical is not None else -1,
             )
         else:
             key = (context.service.id,)

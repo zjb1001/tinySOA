@@ -451,8 +451,9 @@ class RateLimitInterceptor(Interceptor):
 
 > **实现说明（2026-12）**：当前单方法 ABC 中，`RateLimitInterceptor` 使用数字
 > `rate`（tokens/second）与 `burst`（缺省 `max(1, ceil(rate))`），默认
-> `per_method=true`；per-method key 先按 id、再按 name 解析 `service.methods`
-> 中的规范方法，无法解析时共用单一有界 fallback bucket，不信任调用方原始字段。
+> `per_method=true`；per-method key 从 `service.methods` 分别按 id 与 name 解析，
+> 两者冲突时以 `InvalidMethodIdentityError` 拒绝（不消耗令牌），无法解析时共用
+> 单一有界 fallback bucket，不信任调用方原始字段。
 > 拒绝通过 `RateLimitExceededError(BusinessError)` 表达（`Message` 没有 status
 > 字段）。`ServiceProxy` 的 retry 会重入整条 chain，因此每次 attempt 消耗一个令牌；
 > 建议 `burst >= max_attempts`，后续可做令牌租约去重。

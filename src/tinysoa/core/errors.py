@@ -49,3 +49,11 @@ class RateLimitExceededError(BusinessError):
     This is an expected rejection: ``RetryPolicy`` must not retry it and
     ``CircuitBreaker`` must not count it as an infrastructure failure.
     """
+
+
+class InvalidMethodIdentityError(BusinessError):
+    """A Method's id and name resolve to different canonical methods.
+
+    Rate limiting rejects such an invocation instead of charging an
+    ambiguous bucket; the invocation is malformed and not retryable.
+    """

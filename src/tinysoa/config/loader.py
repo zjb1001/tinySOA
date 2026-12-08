@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 from tinysoa.config.schema import Config
 from tinysoa.core.errors import ValidationError
@@ -25,36 +25,78 @@ class ConfigLoader:
     # ``False``, and hex literals are accepted).
     _ENV_INT_FIELDS = {
         "client": frozenset({"timeout_ms", "retries"}),
+        "observability": frozenset({"metrics_port"}),
         "registry": frozenset({"cleanup_interval_s", "heartbeat_timeout_s"}),
+        "runtime": frozenset({"thread_pool_size"}),
     }
 
     def __init__(self):
         self._config: Optional[Config] = None
 
+    @staticmethod
+    def _yaml_document_is_empty(text: str) -> bool:
+        """Return whether YAML text has no content besides comments/markers."""
+        meaningful = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        return all(line in ("---", "...") for line in meaningful)
+
+    def _read_config_file(self, file_path: Union[str, Path]) -> Dict[str, Any]:
+        """Read a JSON/YAML file, normalizing failures to ValidationError."""
+        path = Path(file_path)
+        if not path.exists():
+            raise ValidationError(f"Config file not found: {path}")
+        if path.is_dir():
+            raise ValidationError(f"Failed to read config file {path}: is a directory")
+
+        if path.suffix not in (".yaml", ".yml", ".json"):
+            raise ValidationError(f"Unsupported file format: {path.suffix}")
+
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValidationError(f"Failed to read config file {path}: {exc}") from exc
+
+        # An empty file is a valid "no config" document; an explicit
+        # ``null`` is not a mapping and is rejected below.
+        if not text.strip():
+            return {}
+
+        if path.suffix in (".yaml", ".yml"):
+            try:
+                import yaml
+            except ImportError as exc:
+                raise ValidationError(
+                    "PyYAML not installed. Install with: pip install pyyaml"
+                ) from exc
+            try:
+                data = yaml.safe_load(text)
+            except yaml.YAMLError as exc:
+                raise ValidationError(
+                    f"Failed to parse config file {path}: {exc}"
+                ) from exc
+            if data is None and self._yaml_document_is_empty(text):
+                return {}
+        else:
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValidationError(
+                    f"Failed to parse config file {path}: {exc}"
+                ) from exc
+
+        if not isinstance(data, Mapping):
+            raise ValidationError(
+                f"Config file {path} must contain a mapping at the top level"
+            )
+        return dict(data)
+
     def load_from_file(self, file_path: Union[str, Path]) -> Config:
         """Load configuration from a JSON or YAML file."""
-        file_path = Path(file_path)
-
-        if not file_path.exists():
-            raise ValidationError(f"Config file not found: {file_path}")
-
-        with open(file_path, "r") as f:
-            if file_path.suffix in (".yaml", ".yml"):
-                # Try to import yaml
-                try:
-                    import yaml
-
-                    data = yaml.safe_load(f)
-                except ImportError:
-                    raise ValidationError(
-                        "PyYAML not installed. Install with: pip install pyyaml"
-                    )
-            elif file_path.suffix == ".json":
-                data = json.load(f)
-            else:
-                raise ValidationError(f"Unsupported file format: {file_path.suffix}")
-
-        config = Config.from_dict(data or {})
+        data = self._read_config_file(file_path)
+        config = Config.from_dict(data)
         config.validate()
         self._config = config
         return config
@@ -88,6 +130,8 @@ class ConfigLoader:
             "custom": {},
         }
 
+        custom_entries: list[Tuple[Tuple[str, ...], str, str]] = []
+
         for key, value in os.environ.items():
             if not key.startswith(prefix):
                 continue
@@ -104,11 +148,19 @@ class ConfigLoader:
 
             if section == "eventbus":
                 self._apply_eventbus_env(config_data["eventbus"], field, value)
+            elif section == "custom":
+                path = tuple(field.split("__"))
+                if any(not part for part in path):
+                    raise ValidationError(
+                        f"Environment variable {key} has an empty custom key segment"
+                    )
+                custom_entries.append((path, key, value))
             elif section in config_data:
                 config_data[section][field] = self._parse_env_value(
                     section, field, value
                 )
 
+        self._apply_custom_env(config_data["custom"], custom_entries)
         return config_data
 
     #: EventBus options that must be parsed as integers, not booleans.
@@ -167,6 +219,48 @@ class ConfigLoader:
             return
 
         raise ValidationError(f"Unsupported eventbus environment field: {field!r}")
+
+    def _apply_custom_env(
+        self,
+        target: Dict[str, Any],
+        entries: list[Tuple[Tuple[str, ...], str, str]],
+    ) -> None:
+        """Apply collected ``CUSTOM_*`` entries, rejecting key collisions."""
+        entries = sorted(entries, key=lambda entry: entry[0])
+        for (path, env_name, _), (next_path, next_env, _) in zip(entries, entries[1:]):
+            common = min(len(path), len(next_path))
+            if path[:common] == next_path[:common]:
+                raise ValidationError(
+                    f"Conflicting custom environment variables {env_name} "
+                    f"and {next_env} for custom.{'.'.join(path[:common])}"
+                )
+
+        for path, env_name, value in entries:
+            parsed = self._parse_custom_env_value(env_name, path, value)
+            node = target
+            for part in path[:-1]:
+                child = node.setdefault(part, {})
+                if not isinstance(child, dict):
+                    raise ValidationError(
+                        f"Conflicting custom environment variables at "
+                        f"custom.{'.'.join(path)}"
+                    )
+                node = child
+            node[path[-1]] = parsed
+
+    def _parse_custom_env_value(
+        self, env_name: str, path: Tuple[str, ...], value: str
+    ) -> Any:
+        """Parse a custom env value as JSON, falling back to scalar rules."""
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            if value.lstrip().startswith(("[", "{")):
+                raise ValidationError(
+                    f"Environment variable {env_name} for "
+                    f"custom.{'.'.join(path)} must be valid JSON: {exc.msg}"
+                ) from exc
+            return self._parse_value(value)
 
     def _parse_env_value(self, section: str, field: str, value: str) -> Any:
         """Parse an env value, coercing known numeric fields to ints."""
@@ -243,7 +337,8 @@ class ConfigLoader:
         4. Override dict (if provided)
 
         Args:
-            file_path: Path to config file (optional)
+            file_path: Path to config file (optional).  When provided, a
+                missing, unreadable or malformed file raises ``ValidationError``.
             env_prefix: Prefix for environment variables
             override: Optional dictionary to override all other sources
 
@@ -255,24 +350,8 @@ class ConfigLoader:
 
         # 2. Load from file if provided
         if file_path:
-            file_path = Path(file_path)
-            if file_path.exists():
-                with open(file_path, "r") as f:
-                    if file_path.suffix in (".yaml", ".yml"):
-                        try:
-                            import yaml
-
-                            file_data = yaml.safe_load(f) or {}
-                        except ImportError:
-                            raise ValidationError("PyYAML not installed")
-                    elif file_path.suffix == ".json":
-                        file_data = json.load(f) or {}
-                    else:
-                        raise ValidationError(
-                            f"Unsupported file format: {file_path.suffix}"
-                        )
-
-                config_data = self.merge_configs(config_data, file_data)
+            file_data = self._read_config_file(file_path)
+            config_data = self.merge_configs(config_data, file_data)
 
         # 3. Load from environment
         env_data = self.load_from_env(env_prefix)

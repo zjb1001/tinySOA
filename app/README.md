@@ -185,11 +185,13 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 | `custom.payment` | 故障注入 | `fail_first_attempts` / `latency_ms` / `timeout_ms`（可选；默认由 `client.timeout_ms` 与 retries 推导内层超时） |
 | `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP）；`auto_start_broker` 仅验证用 |
 
-**嵌套 custom 键不能由环境变量覆盖**：`ConfigLoader` 把 `TINYSOA_CUSTOM_*` 映射为
-扁平的 `custom.<key>`，无法表达 `custom.payment.*` / `custom.eventbus.*`。应用为保持
-“环境变量 < CLI override”的优先级，**不**把扁平键当作嵌套键的覆盖，请用 JSON 或
-CLI 参数设置这些项。`0`/`1` 会被 `ConfigLoader` 先解析成布尔值，同样只影响扁平
-custom 键。这些行为都来自框架现状（见摩擦点 5/6）。
+**嵌套 custom 键可由环境变量覆盖**：`TINYSOA_CUSTOM_PAYMENT__TIMEOUT_MS` 会映射到
+`custom.payment.timeout_ms`（`__` 分层，值 JSON-first；env 路径会小写化，文件 key
+需使用小写/下划线形式才能被覆盖）；CLI override 仍在 env 之后应用，因此
+`--payment-*` 优先。已知整数字段与 custom 的 `0/1` 保持整数，不再被误解析为 bool。
+
+> 注意：本案例 `app.json` 的 `custom.catalog` key 使用大写/连字符（如 `SKU-COFFEE`），
+> env 路径会小写化，无法覆盖这些 key；请通过配置文件或 CLI 修改 catalog。
 
 切换传输只改配置，业务服务代码不变：
 
@@ -251,7 +253,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 生命周期 | 4/5 | 依赖门禁、控制面 READY/STOPPED 事件完整；批量 `start_services` 已用 | `astart_all()` 仍不跑声明式 hooks；实例复用语义待补 |
 | 通信 | 5/5 | `publisher/subscriber` 门面清晰；换传输只改配置 | `@Service(events=...)` 与 bus topic 是两套命名空间 |
 | 弹性 | 4/5 | 一个 `ServiceProxyConfig` 组合 retry/timeout/breaker/interceptor | RetryError 包住原始异常；breaker 在 retry 内层且跨订单累积 |
-| 配置 | 3/5 | 文件/环境/override 优先级直观 | schema 无 `eventbus` 段；嵌套 custom 不能被环境变量覆盖 |
+| 配置 | 4/5 | 文件/环境/override 优先级直观；`eventbus` 段与嵌套 `custom.*` env 已落地 | 版本/灰度/热更新待补 |
 | 观测 | 3/5 | metrics/tracing 拦截器开箱即用 | 无 exporter；trace 不跨本地 proxy 自动传播 |
 | 测试友好 | 3/5 | `ServiceProxy` + 拦截器可直接测；本地 invoker 已内置 | 声明式描述符仍是类级全局 |
 | 文档一致性 | 2/5 | design/ 提供目标形态 | 多处示例 API 与当前实现不一致 |
@@ -267,9 +269,9 @@ bash .claude/scripts/test_gate.sh --integration
 | 1 | ~~没有生产级进程内 `ServiceInvoker`~~ ✅ 已解决 | `src/tinysoa/runtime/local_invoker.py`；`ServiceProxy.for_local` | v0.2.0 删除 `app/common/invoker.py`，胶水减少 106 行 |
 | 2 | `astart_all()` / `astop_all()` 不触发声明式 hooks | `src/tinysoa/runtime/lifecycle.py:261-273` 只调用 `astart_service` | 已改用框架 `start_services/stop_services`（依赖序 + hooks + 回滚）；`astart_all` 保持旧语义 |
 | 3 | `@Service(events=...)` 与 EventBus topic 无映射 | `src/tinysoa/declarative.py` 只把 `Event` 放进描述符 | 应用自建 `ORDER_*_TOPIC` 常量 |
-| 4 | `Config` schema 无 `eventbus` 段 | `src/tinysoa/config/schema.py` 的 `Config` 字段 | 放 `custom.eventbus`，在 [common/settings.py](common/settings.py) 校验 |
-| 5 | 环境变量只能覆盖扁平 `custom.<key>` | `src/tinysoa/config/loader.py:101-102` 按 `_` 切分 section/field | 应用**不**用扁平键覆盖嵌套配置（否则 env 会反向覆盖 CLI）；改用 JSON/CLI override |
-| 6 | `ConfigLoader` 把 `"0"/"1"` 先转布尔 | `src/tinysoa/config/loader.py` 的 `_parse_value` | 整数设置拒绝 bool；0 用 JSON/CLI |
+| 4 | ~~`Config` schema 无 `eventbus` 段~~ ✅ 已解决 | `Config.eventbus` + `create_event_bus_from_config` | 直接使用 `eventbus` 段；`custom.eventbus` 仅作过渡 |
+| 5 | ~~环境变量只能覆盖扁平 `custom.<key>`~~ ✅ 已解决 | `TINYSOA_CUSTOM_PAYMENT__TIMEOUT_MS` → `custom.payment.timeout_ms` | 嵌套 env 已可用；override 仍在 env 之后应用 |
+| 6 | ~~`ConfigLoader` 把 `"0"/"1"` 先转布尔~~ ✅ 已解决（已知整数字段与 custom） | `_ENV_INT_FIELDS` + custom JSON-first | 整数设置不再被转成 bool |
 | 7 | ~~`RetryPolicy` 对非重试异常也抛 `RetryError`~~ ✅ 已修复 | `src/tinysoa/policies/retry.py`：不可重试异常原样抛出 | `_classify_failure()` 仍处理可重试耗尽后的 `RetryError` |
 | 8 | Timeout 是 `tinysoa.policies.timeout.TimeoutError`，不是内建 | `src/tinysoa/policies/timeout.py:7` | 别名用于分类；非幂等 `charge` 不把 timeout 加入 `retry_on` |
 | 9 | CircuitBreaker 在 retry 循环内层，且跨订单累积 | `src/tinysoa/runtime/proxy.py` + `policies/circuit_breaker.py` | 业务拒绝返回 dict；阈值 `max(10, max_attempts+1)`；连续失败多单后按设计打开 |

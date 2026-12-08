@@ -46,6 +46,14 @@ logging:
 >   元组，在后者是 semver 字符串。
 > - `client.timeout_ms` 单位是毫秒；`interceptors` 与 `service` 仅支持文件/override
 >   来源；列表型配置在合并时整体替换，不做逐项合并。
+> - 显式配置文件缺失、不可读、解析失败或顶层非 mapping（含显式 `null`）时统一抛
+>   `ValidationError`，消息包含路径；空文件或仅注释/`---` 的 YAML 视为空配置；
+>   `file_path=None` 仍表示无文件。
+> - `custom.*` 支持 `TINYSOA_CUSTOM_<PATH>`，`__` 分隔嵌套层级（单下划线属于 key）；
+>   值 JSON-first，非 JSON 回退既有标量规则；`custom` 必须是 mapping。env 路径会在
+>   解析前小写化，文件中的 custom key 需使用小写/下划线形式才能被同名 env 覆盖。
+> - `runtime.thread_pool_size` 与 `observability.metrics_port` 按整数解析，
+>   `0/1` 不再被当作 bool。
 > - 版本管理、灰度与热更新仍属于 Phase 3。
 
 ### 2.1 EventBus 配置
@@ -73,7 +81,8 @@ logging:
 ## 4. 校验与模式
 
 - 使用 Pydantic 或自定义校验器，确保类型与范围正确。
-- 错误处理：抛出 `ConfigurationError`，并记录详细位置与值。
+- 错误处理：抛出 `ConfigurationError`，并记录详细位置与值；实现当前使用
+  `ValidationError`，文件读写/解析错误同样包装为带路径的 `ValidationError`。
 
 ## 5. 热更新与版本控制
 

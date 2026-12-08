@@ -1,7 +1,8 @@
 # app-case 验证基线
 
 > 定位：TinyMart 是 tinySOA 的**开发者旅程验收夹具**，不是框架示例/产品。
-> 只使用公共 API；不修改 `src/tinysoa/`；默认只在本地运行，不推送到远端。
+> 只使用公共 API；不修改 `src/tinysoa/`；作为仓库内验证夹具，可用
+> `make -C app validate` 本地快速验收。
 > 每次框架能力变化后，用新的 app tag 记录“从开发者视角看框架是否更完整”。
 
 ## 1. 当前基线
@@ -9,16 +10,17 @@
 | app tag | app commit | framework base | 业务测试 | 业务/胶水 LOC | 已知缺口 |
 |---|---|---|---:|---|---|
 | `app-case-v0.1.0` | `c67e441` | `ce481a1` | 19 | 457 / 522 | 16 条（见 `app/README.md`） |
-| `app-case-v0.1.1` | 本提交 | `ce481a1` | 19 | 457 / 522 | 仅增加验证管理文档与 `validate` target |
+| `app-case-v0.1.1` | `d42af4d` | `ce481a1` | 19 | 457 / 522 | 仅增加验证管理文档与 `validate` target |
+| `app-case-v0.2.0` | 本提交 | `969b454` | 19 | 457 / 412 | 15 条（本地 invoker 已解决） |
 
 规模口径（含 docstring/注释）：
 
 ```text
-app/ Python 代码       16 个文件 / 1692 行
+app/ Python 代码       15 个文件 / 1590 行
   ├─ 业务服务 4 个     457 行
-  ├─ 运行时组合        416 行
-  ├─ CLI + 配置/工具   约 713 行
-  └─ 进程内 invoker    106 行（框架缺口适配）
+  ├─ 运行时组合        412 行
+  ├─ CLI + 配置/工具   约 721 行
+  └─ 进程内 invoker    0 行（已改用框架 LocalServiceInvoker）
 案例测试               551 行
 ```
 
@@ -44,7 +46,8 @@ make -C app run          # 默认 3 单
 make -C app dry-run      # 配置校验 + JSON 计划
 ```
 
-`validate` 只在本地执行；app 不推送、不进入远端 CI，避免把验证夹具变成框架发布负担。
+`validate` 是本地快速验收；app 测试同时随 `tests/integration` 进入 `make ci`。
+L3 的真实 transport 仍建议手工/nightly 运行。
 
 ## 4. 失败分类
 
@@ -62,22 +65,22 @@ make -C app dry-run      # 配置校验 + JSON 计划
 - 使用 annotated tag：`app-case-vX.Y.Z`；
 - tag message 记录 app commit、framework base、测试数、已知缺口；
 - **冻结已发布 tag**，不移动；框架改进后创建新 tag；
-- app tag 默认只在本地；只有决定把 app 推到远端时才推送 tag；
+- app tag 随 app 分支推送；已发布 tag 不移动；
 - 不把 app 打包进 `src/tinysoa/`，也不让框架反向依赖 app。
 
 ## 6. 下一基线计划
 
 | 目标 tag | 触发条件 | 预期变化 |
 |---|---|---|
-| `app-case-v0.2.0` | local execution 落到 app 可用的 framework base（PR #7 合入 main 后） | 删除 `app/common/invoker.py`，改用 `ServiceProxy.for_local`；胶水 LOC 下降约 100 |
+| `app-case-v0.2.0` | 已完成：local execution 进入 main | 删除 `app/common/invoker.py`，改用 `ServiceProxy.for_local`；胶水 522 → 412（−110） |
 | `app-case-v0.3.0` | 声明式生命周期作用域 / 失败模型落地 | 去掉对应绕法；更新 DX 评分与 gap 表 |
-| `app-case-v1.0.0` | 16 条缺口大部分关闭 | 业务代码占比明显上升，胶水/绕法降到可接受范围 |
+| `app-case-v1.0.0` | 15 条缺口大部分关闭 | 业务代码占比明显上升，胶水/绕法降到可接受范围 |
 
 ## 7. 与设计/进度文档的关系
 
 - 缺口登记：`design/implementation-gap.md` §2.10（app 反推的验收缺口）；
-- 开发者体验评分：`app/README.md` 的 DX 评分卡与 16 条摩擦点；
+- 开发者体验评分：`app/README.md` 的 DX 评分卡与 15 条开放摩擦点；
 - 设计目标仍以 `design/03`–`design/07` 为准，app 不新增实现级设计文档。
 
-> 本文件本身是验证管理基线，不改变 app 业务行为；v0.1.1 仅新增
-> `VALIDATION.md` 与 `make validate`。
+> v0.2.0 用框架 `LocalServiceInvoker` 替换 app 自写 invoker，验证本地执行路径；
+> v0.1.1 仅新增 `VALIDATION.md` 与 `make validate`。

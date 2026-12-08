@@ -26,7 +26,7 @@ make -C app dry-run
 # 跑案例测试
 make -C app test
 
-# 本地验收：lint + test + 一次运行（不推送、不依赖远端 CI）
+# 本地快速验收：lint + test + 一次运行
 make -C app validate
 
 # 直接运行（等价于 make run）
@@ -55,17 +55,16 @@ audit         : 12 line(s)
 ## 验证定位
 
 本案例是 tinySOA 的**开发者旅程验收夹具**，不是框架示例/产品：只使用公共 API，
-不修改 `src/tinysoa/`，默认只在本地运行。每个 app tag 记录对应的框架基线、
-测试结果、胶水 LOC 与已知缺口。完整的验证矩阵、tag 策略和失败分类见
-[VALIDATION.md](VALIDATION.md)。
+不修改 `src/tinysoa/`。可用 `make -C app validate` 做本地快速验收；每个 app tag
+记录对应的框架基线、测试结果、胶水 LOC 与已知缺口。完整的验证矩阵、tag 策略和
+失败分类见 [VALIDATION.md](VALIDATION.md)。
 
 ## 目录
 
 | 路径 | 作用 | 用到的框架能力 |
 |---|---|---|
 | `main.py` | CLI、场景执行、汇总输出 | `ConfigLoader`、`asyncio.run` |
-| `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`ServiceProxy` |
-| `common/invoker.py` | 进程内 `ServiceInvoker` 适配 | `ServiceInvoker` ABC（**框架当前缺口**） |
+| `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`LocalServiceRegistry`、`ServiceProxy.for_local` |
 | `common/interceptors.py` | 自定义 `AuditInterceptor` + 按配置建链 | `Interceptor`、`MetricsInterceptor`、`TracingInterceptor`、`LoggingInterceptor` |
 | `common/settings.py` | 类型化 `Config.custom`、总线工厂参数 | `EventBusConfig`、`TopicBinding` |
 | `services/inventory.py` | 库存预留/释放，业务拒绝返回结果 | `@Service`、`@rpc` |
@@ -79,11 +78,11 @@ audit         : 12 line(s)
 规模（含 docstring 与注释）：
 
 ```text
-app/ Python 代码       16 个文件 / 1692 行
+app/ Python 代码       15 个文件 / 1590 行
   ├─ 业务服务 4 个     457 行
-  ├─ 运行时组合        416 行
-  ├─ CLI + 配置/工具   约 713 行
-  └─ 进程内 invoker    106 行（框架缺口适配）
+  ├─ 运行时组合        412 行
+  ├─ CLI + 配置/工具   约 721 行
+  └─ 进程内 invoker    0 行（已改用框架 LocalServiceInvoker）
 案例测试               551 行
 ```
 
@@ -111,7 +110,7 @@ class InventoryService:
 
 1. `create_event_bus(event_bus_config_from(config))` + `await bus.start()`；
 2. 建 `Container`、`InternalEventDispatcher`、`LifecycleManager(strict_dependencies=True)`；
-3. 建服务实例、`LocalServiceInvoker`、两个 `ServiceProxy`；
+3. 建服务实例、`LocalServiceRegistry`、两个 `ServiceProxy.for_local`；
 4. 注册 `bus.publisher()` / `bus.subscriber()` 门面；
 5. 按 `inventory → payment → notification → order` 调用
    `ServiceClass.start(instance=..., lifecycle=...)`；
@@ -230,9 +229,8 @@ bash .claude/scripts/test_gate.sh --integration
 18. 取消 `stop()` 后仍可重试清理，最终服务均为 STOPPED。
 19. 非 dry-run 的配置构造错误（如无 binding 的 SOME/IP）返回 2。
 
-> 测试文件使用 `pytest.mark.asyncio(loop_scope="module")`。原因见下面 DX 第 10 条：
-> 声明式元数据持有类级 `asyncio.Lock`，不同测试事件循环会导致锁绑定错误。
-> 若使用 xdist，请保持进程隔离（每个 worker 独立 import）。
+> 测试使用默认 function 级事件循环；声明式锁已 loop-safe。descriptor 仍是类级全局，
+> 不要在同一个进程里并发跑多个案例实例。
 
 ## DX 评分卡
 
@@ -244,18 +242,18 @@ bash .claude/scripts/test_gate.sh --integration
 | 弹性 | 4/5 | 一个 `ServiceProxyConfig` 组合 retry/timeout/breaker/interceptor | RetryError 包住原始异常；breaker 在 retry 内层且跨订单累积 |
 | 配置 | 3/5 | 文件/环境/override 优先级直观 | schema 无 `eventbus` 段；嵌套 custom 不能被环境变量覆盖 |
 | 观测 | 3/5 | metrics/tracing 拦截器开箱即用 | 无 exporter；trace 不跨本地 proxy 自动传播 |
-| 测试友好 | 2/5 | `ServiceProxy` + 拦截器可直接测 | 无生产级 in-process invoker；声明式状态是类级全局 |
+| 测试友好 | 3/5 | `ServiceProxy` + 拦截器可直接测；本地 invoker 已内置 | 声明式描述符仍是类级全局 |
 | 文档一致性 | 2/5 | design/ 提供目标形态 | 多处示例 API 与当前实现不一致 |
-| **总体** | **3.5/5** | 业务代码约 460 行 | 胶水/适配约 520 行（invoker + runtime）；其余为 CLI/配置/工具 |
+| **总体** | **3.6/5** | 业务代码约 460 行 | 胶水/适配约 410 行（runtime）；其余为 CLI/配置/工具 |
 
-**框架改动需求：0。** 所有缺口都能在应用侧绕过；下面的清单是候选改进项，
-本次没有改 `src/tinysoa/`。
+**框架改动需求：0。** app 只使用公共 API；本地执行等框架能力由框架分支提供，
+本期没有在 app 侧修改 `src/tinysoa/`。
 
 ## 具体摩擦点（带证据）
 
 | # | 发现 | 证据 | 本案例的绕法 |
 |---|---|---|---|
-| 1 | 没有生产级进程内 `ServiceInvoker` | `src/tinysoa/api/service_api.py` 只有 ABC；现有实现只有 `SomeIPMethodInvoker` 与测试 fake | [common/invoker.py](common/invoker.py)，106 行 |
+| 1 | ~~没有生产级进程内 `ServiceInvoker`~~ ✅ 已解决 | `src/tinysoa/runtime/local_invoker.py`；`ServiceProxy.for_local` | v0.2.0 删除 `app/common/invoker.py`，胶水减少 106 行 |
 | 2 | `astart_all()` / `astop_all()` 不触发声明式 `on_start` / `on_stop` | `src/tinysoa/runtime/lifecycle.py:261-273` 只调用 `astart_service` | runtime 显式逐个 `ServiceClass.start/stop` |
 | 3 | `@Service(events=...)` 与 EventBus topic 无映射 | `src/tinysoa/declarative.py` 只把 `Event` 放进描述符 | 应用自建 `ORDER_*_TOPIC` 常量 |
 | 4 | `Config` schema 无 `eventbus` 段 | `src/tinysoa/config/schema.py` 的 `Config` 字段 | 放 `custom.eventbus`，在 [common/settings.py](common/settings.py) 校验 |
@@ -264,7 +262,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 7 | `RetryPolicy` 对非重试异常也抛 `RetryError` | `src/tinysoa/policies/retry.py:50` | `_classify_failure()` 沿 `__cause__` 链找类型 |
 | 8 | Timeout 是 `tinysoa.policies.timeout.TimeoutError`，不是内建 | `src/tinysoa/policies/timeout.py:7` | 别名用于分类；非幂等 `charge` 不把 timeout 加入 `retry_on` |
 | 9 | CircuitBreaker 在 retry 循环内层，且跨订单累积 | `src/tinysoa/runtime/proxy.py` + `policies/circuit_breaker.py` | 业务拒绝返回 dict；阈值 `max(10, max_attempts+1)`；连续失败多单后按设计打开 |
-| 10 | 声明式状态/锁是类级全局，`instance` 在 stop 后保留 | `src/tinysoa/declarative.py:346`、`:869` | 每次注入新实例；测试用 module loop |
+| 10 | 声明式描述符仍是类级全局，`instance` 在 stop 后保留 | `src/tinysoa/declarative.py` 的类级 metadata | 框架已提供 loop-safe 锁 + `reset()`；app 每次注入新实例，测试不再固定 module loop |
 | 11 | Metrics 只有收集器；trace 不跨本地 proxy 传播 | `src/tinysoa/obs/metrics.py`、`obs/tracing.py` | summary 手工汇总；每个 proxy 一个 trace |
 | 12 | `make ci` 只 lint `src tests examples` | `scripts/ci.sh` | app 用 `style_gate.sh --paths app` 单独检查 |
 | 13 | 设计文档示例与实现漂移 | `design/08-best-practices.md` 的 `@rpc(idempotent=True)`、`ServiceProxy(config).connect()`、`publish_ready()` | 本 README 与代码按当前 API 写 |
@@ -282,7 +280,8 @@ bash .claude/scripts/test_gate.sh --integration
   支付 `charge` 也只重试显式瞬时错误，不重试 timeout。生产环境应先做幂等键。
 - CircuitBreaker 状态在同一个 proxy 内跨订单累积；连续多单失败后会按设计打开并
   短路后续调用（`reason=circuit_open`）。
-- 测试依赖声明式服务的类级状态，不能并发跑同一进程内的多个案例实例。
+- 声明式描述符仍是类级全局，不能并发跑同一进程内的多个案例实例；锁已 loop-safe，
+  测试可使用默认 function 级事件循环。
 - `app/` 不在 `make ci` 的 lint 范围内，需单独跑 `make -C app lint`。
 
 ## 进一步阅读

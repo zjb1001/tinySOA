@@ -78,7 +78,7 @@ async def test_retry_predicate():
         max_attempts=3, retry_on=should_retry, backoff=constant_backoff(0)
     )
 
-    with pytest.raises(RetryError):
+    with pytest.raises(RuntimeError, match="stop here"):
         await policy.run(fn)
     assert calls["count"] == 2  # stopped after non-retriable
 

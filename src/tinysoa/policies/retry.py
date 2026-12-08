@@ -50,7 +50,12 @@ class RetryPolicy:
             await asyncio.sleep(delay)
 
     async def run(self, func: Callable[[], Awaitable[Any]]) -> Any:
-        """Run func with retry policy."""
+        """Run func with retry policy.
+
+        Non-retryable exceptions (including ``BusinessError``) are re-raised
+        unchanged.  ``RetryError`` is reserved for a retryable failure whose
+        attempts are exhausted.
+        """
         last_exc = None
         for attempt in range(1, self.max_attempts + 1):
             try:
@@ -59,8 +64,10 @@ class RetryPolicy:
                 # Expected business rejections are never retried.
                 raise
             except Exception as exc:  # catch broad, then decide
+                if not self._should_retry(exc):
+                    raise
                 last_exc = exc
-                if attempt >= self.max_attempts or not self._should_retry(exc):
+                if attempt >= self.max_attempts:
                     break
                 await self._sleep(attempt)
                 continue

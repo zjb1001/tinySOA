@@ -318,6 +318,7 @@ class TCPEventBus(BrokerEventBus):
         publish_overflow: str = "block",
         heartbeat_interval: Optional[float] = None,
         heartbeat_timeout: Optional[float] = None,
+        shutdown_timeout: Optional[float] = None,
     ):
         self.host = host
         self.port = port
@@ -334,6 +335,7 @@ class TCPEventBus(BrokerEventBus):
             publish_overflow=publish_overflow,
             heartbeat_interval=heartbeat_interval,
             heartbeat_timeout=heartbeat_timeout,
+            shutdown_timeout=shutdown_timeout,
         )
 
 

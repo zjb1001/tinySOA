@@ -62,6 +62,11 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
                 if "heartbeat_timeout_s" in config.options
                 else None
             ),
+            shutdown_timeout=(
+                None
+                if config.options.get("shutdown_timeout_s") is None
+                else config.option_float("shutdown_timeout_s", 5.0, minimum=0.001)
+            ),
         )
     if config.kind is EventBusKind.SOMEIP:
         return _create_someip_bus(config)

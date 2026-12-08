@@ -2,17 +2,6 @@
 
 > **最新修订 (2026-06-20)**: 完成设计文档与代码实现的对齐 — 修复 ServiceStatus FSM 描述、添加 Implementation Status 标注、修正章节编号、移动 testing-framework.md 至根目录。
 
-## 2026-12 增补：开发者体验契约
-
-应用案例反推出的三类默认开发路径缺口已立项，作为 Phase 2/3 的设计输入：
-
-- [11-local-execution.md](11-local-execution.md)：本地 invoker / registry / 客户端工厂
-- [12-declarative-lifecycle.md](12-declarative-lifecycle.md)：定义/运行时分离、批量启停、loop-safe 锁
-- [13-failure-model.md](13-failure-model.md)：错误层级、重试判定、熔断作用域、取消/补偿/幂等
-- 待补：`14-event-topic-binding`、`15-tcp-protocol`
-
-实现进度与收敛路径以 [implementation-gap.md](implementation-gap.md) 为准。
-
 ## 📋 修改清单
 
 本次优化涉及 **9个文档** 的系统改进，共 **7个关键优化方向**。后续修订 (2026-06-20) 新增设计-代码对齐工作。

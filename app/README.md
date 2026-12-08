@@ -190,6 +190,9 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 需使用小写/下划线形式才能被覆盖）；CLI override 仍在 env 之后应用，因此
 `--payment-*` 优先。已知整数字段与 custom 的 `0/1` 保持整数，不再被误解析为 bool。
 
+> 注意：本案例 `app.json` 的 `custom.catalog` key 使用大写/连字符（如 `SKU-COFFEE`），
+> env 路径会小写化，无法覆盖这些 key；请通过配置文件或 CLI 修改 catalog。
+
 切换传输只改配置，业务服务代码不变：
 
 ```bash

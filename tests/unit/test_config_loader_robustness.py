@@ -86,6 +86,25 @@ def test_empty_file_uses_defaults(tmp_path: Path) -> None:
     assert config.eventbus.kind == "inmemory"
 
 
+def test_yaml_empty_document_detection() -> None:
+    assert ConfigLoader._yaml_document_is_empty("")
+    assert ConfigLoader._yaml_document_is_empty("# only a comment\n")
+    assert ConfigLoader._yaml_document_is_empty("---\n# comment\n...")
+    assert not ConfigLoader._yaml_document_is_empty("null\n")
+    assert not ConfigLoader._yaml_document_is_empty("foo: 1\n")
+
+
+@pytest.mark.parametrize("content", ["# only a comment\n", "---\n"])
+def test_yaml_comment_only_file_uses_defaults(tmp_path: Path, content: str) -> None:
+    pytest.importorskip("yaml")
+    path = tmp_path / "comments.yaml"
+    path.write_text(content, encoding="utf-8")
+
+    config = ConfigLoader().load(file_path=path)
+
+    assert config.runtime.thread_pool_size == 10
+
+
 def test_explicit_null_top_level_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "null.json"
     path.write_text("null", encoding="utf-8")
@@ -200,6 +219,20 @@ def test_custom_env_ancestor_collision_is_rejected(
 
     with pytest.raises(ValidationError, match="Conflicting custom environment"):
         ConfigLoader().load(env_prefix=PREFIX)
+
+
+def test_custom_env_precedence_file_then_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write_json(
+        tmp_path / "app.json",
+        {"custom": {"payment": {"timeout_ms": 100}}},
+    )
+    monkeypatch.setenv(PREFIX + "CUSTOM_PAYMENT__TIMEOUT_MS", "200")
+
+    config = ConfigLoader().load(file_path=path, env_prefix=PREFIX)
+
+    assert config.custom["payment"]["timeout_ms"] == 200
 
 
 def test_custom_env_precedence_file_env_override(

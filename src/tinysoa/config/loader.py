@@ -33,6 +33,16 @@ class ConfigLoader:
     def __init__(self):
         self._config: Optional[Config] = None
 
+    @staticmethod
+    def _yaml_document_is_empty(text: str) -> bool:
+        """Return whether YAML text has no content besides comments/markers."""
+        meaningful = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        return all(line in ("---", "...") for line in meaningful)
+
     def _read_config_file(self, file_path: Union[str, Path]) -> Dict[str, Any]:
         """Read a JSON/YAML file, normalizing failures to ValidationError."""
         path = Path(file_path)
@@ -67,6 +77,8 @@ class ConfigLoader:
                 raise ValidationError(
                     f"Failed to parse config file {path}: {exc}"
                 ) from exc
+            if data is None and self._yaml_document_is_empty(text):
+                return {}
         else:
             try:
                 data = json.loads(text)

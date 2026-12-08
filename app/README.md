@@ -265,7 +265,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 11 | Metrics 只有收集器；trace 不跨本地 proxy 传播 | `src/tinysoa/obs/metrics.py`、`obs/tracing.py` | summary 手工汇总；每个 proxy 一个 trace |
 | 12 | `make ci` 只 lint `src tests examples` | `scripts/ci.sh` | app 用 `make -C app lint`（ruff + black）单独检查 |
 | 13 | 设计文档示例与实现漂移 | `design/08-best-practices.md` 的 `@rpc(idempotent=True)`、`ServiceProxy(config).connect()`、`publish_ready()` | 本 README 与代码按当前 API 写 |
-| 14 | `TCPMessageStream.open()` 没有连接超时 | `src/tinysoa/eventbus/tcp.py` 直接 `asyncio.open_connection` | app 对 TCP `bus.start()` 包 2s `wait_for`，失败给出明确提示 |
+| 14 | ~~`TCPMessageStream.open()` 没有连接超时~~ ✅ 已修复 | `src/tinysoa/eventbus/tcp.py` 支持 `connect_timeout_s`（工厂默认 2s） | app 侧 2s `wait_for` 可在后续基线移除 |
 | 15 | 超时取消不会被 `MetricsInterceptor` 计为 error | `ServiceProxy` 的 terminal 只捕获 `Exception`；`wait_for` 取消走 `CancelledError` | app 在 timeout 用例中断言业务结果与补偿；README 明确说明该计数限制 |
 | 16 | 外层超时取消不会经过业务代码的 `except Exception` | `ServiceProxy` 的 timeout 在拦截器链外取消 `place_order` | 用 `finally` + `asyncio.shield` 补偿；外层预算设为 `max(client, inner*attempts+100ms)` |
 

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import socket
 import threading
 from typing import Dict, Optional, Set
 
-from tinysoa.core.errors import StateError
+from tinysoa.core.errors import StateError, UnavailableError, ValidationError
 
 from .broker import BrokerEventBus
 from .bus import EventBusBroker, Topology
@@ -212,9 +213,25 @@ class TCPMessageStream(MessageStream):
     bookkeeping, and the broker wire protocol stay in :class:`BrokerEventBus`.
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        connect_timeout: Optional[float] = None,
+    ):
+        if connect_timeout is not None:
+            if (
+                isinstance(connect_timeout, bool)
+                or not isinstance(connect_timeout, (int, float))
+                or not math.isfinite(connect_timeout)
+                or connect_timeout <= 0
+            ):
+                raise ValidationError(
+                    "TCPMessageStream.connect_timeout must be a positive number"
+                )
         self.host = host
         self.port = port
+        self.connect_timeout = connect_timeout
         self._reader: Optional[asyncio.StreamReader] = None
         self._writer: Optional[asyncio.StreamWriter] = None
 
@@ -226,7 +243,20 @@ class TCPMessageStream(MessageStream):
         if self.is_open:
             return
         await self.close()
-        self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
+        if self.connect_timeout is None:
+            reader, writer = await asyncio.open_connection(self.host, self.port)
+        else:
+            try:
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(self.host, self.port),
+                    timeout=self.connect_timeout,
+                )
+            except asyncio.TimeoutError as exc:
+                raise UnavailableError(
+                    f"TCP connect to {self.host}:{self.port} timed out "
+                    f"after {self.connect_timeout}s"
+                ) from exc
+        self._reader, self._writer = reader, writer
 
     async def close(self) -> None:
         writer, self._writer = self._writer, None
@@ -265,11 +295,17 @@ class TCPEventBus(BrokerEventBus):
     binding that keeps the familiar ``TCPEventBus(host, port)`` constructor.
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        connect_timeout: Optional[float] = None,
+    ):
         self.host = host
         self.port = port
+        self.connect_timeout = connect_timeout
         super().__init__(
-            TCPMessageStream(host, port),
+            TCPMessageStream(host, port, connect_timeout=connect_timeout),
             name=f"tcp-{host}:{port}",
         )
 

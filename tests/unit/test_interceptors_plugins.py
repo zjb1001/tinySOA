@@ -2,15 +2,13 @@ import pytest
 
 from tinysoa.core.errors import DuplicateError, StateError
 from tinysoa.core.model import Message, Method, Service
-from tinysoa.obs.metrics import MetricsCollector
-from tinysoa.spi.interceptor import (
+from tinysoa.obs.interceptors import (
     AuthInterceptor,
-    Interceptor,
-    InterceptorChain,
-    InvocationContext,
     LoggingInterceptor,
     MetricsInterceptor,
 )
+from tinysoa.obs.metrics import MetricsCollector
+from tinysoa.spi.interceptor import Interceptor, InterceptorChain, InvocationContext
 from tinysoa.spi.plugin import (
     CachePlugin,
     DummyPlugin,

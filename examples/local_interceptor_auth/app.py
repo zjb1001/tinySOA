@@ -50,12 +50,8 @@ from typing import Any, Awaitable, Callable, List, Optional, Sequence, Tuple
 from uuid import uuid4
 
 from tinysoa.core.model import Message, Method, Service
-from tinysoa.spi.interceptor import (
-    AuthInterceptor,
-    Interceptor,
-    InterceptorChain,
-    InvocationContext,
-)
+from tinysoa.obs.interceptors import AuthInterceptor
+from tinysoa.spi.interceptor import Interceptor, InterceptorChain, InvocationContext
 
 logger = logging.getLogger("tinysoa.example.local_interceptor_auth")
 

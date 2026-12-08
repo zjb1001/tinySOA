@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from tinysoa.core.model import Message, Method, Service
-from tinysoa.obs.metrics import MetricsCollector, get_metrics_collector
 
 
 @dataclass
@@ -123,93 +122,5 @@ class InterceptorChain:
         await chain_head(context)
 
 
-# Common pre-built interceptors
-
-
-class LoggingInterceptor(Interceptor):
-    """Simple logging interceptor for demonstration."""
-
-    def __init__(self, priority: int = 10):
-        self._priority = priority
-        self.logs: List[str] = []  # For testing
-
-    @property
-    def priority(self) -> int:
-        return self._priority
-
-    async def intercept(
-        self, context: InvocationContext, next_invoker: Invoker
-    ) -> None:
-        self.logs.append(f"[LOG] Before: {context.service.name}.{context.method.name}")
-        await next_invoker(context)
-        if context.error:
-            self.logs.append(f"[LOG] Error: {context.error}")
-        else:
-            self.logs.append(
-                f"[LOG] After: {context.service.name}.{context.method.name}"
-            )
-
-
-class MetricsInterceptor(Interceptor):
-    """Metrics collection interceptor."""
-
-    def __init__(
-        self, priority: int = 20, collector: Optional[MetricsCollector] = None
-    ):
-        self._priority = priority
-        self._collector = collector or get_metrics_collector()
-
-    @property
-    def priority(self) -> int:
-        return self._priority
-
-    async def intercept(
-        self, context: InvocationContext, next_invoker: Invoker
-    ) -> None:
-        service_name = context.service.name
-        method_name = context.method.name
-        labels = {"service": service_name, "method": method_name}
-
-        # Track active calls
-        active_gauge = self._collector.gauge("rpc_active_calls", labels)
-        active_gauge.inc()
-
-        try:
-            await next_invoker(context)
-        finally:
-            active_gauge.dec()
-
-            # Track total calls
-            self._collector.counter("rpc_calls_total", labels).inc()
-
-            # Track errors
-            if context.error:
-                self._collector.counter("rpc_errors_total", labels).inc()
-
-            # Track duration
-            if context.duration_ms:
-                self._collector.histogram("rpc_duration_ms", labels).observe(
-                    context.duration_ms
-                )
-
-
-class AuthInterceptor(Interceptor):
-    """Authentication interceptor (demo)."""
-
-    def __init__(self, required_token: str, priority: int = 5):
-        self._priority = priority
-        self._required_token = required_token
-
-    @property
-    def priority(self) -> int:
-        return self._priority
-
-    async def intercept(
-        self, context: InvocationContext, next_invoker: Invoker
-    ) -> None:
-        token = context.request.headers.get("Authorization")
-        if token != self._required_token:
-            context.set_error(Exception("Unauthorized"))
-            return
-
-        await next_invoker(context)
+# Built-in implementations live in ``tinysoa.obs.interceptors`` so this SPI
+# module has no dependency on the observability layer.

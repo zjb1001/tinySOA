@@ -13,6 +13,9 @@ from tinysoa.policies.retry import RetryPolicy, constant_backoff
 from tinysoa.policies.timeout import TimeoutPolicy
 from tinysoa.spi.interceptor import Interceptor, InterceptorChain, InvocationContext
 
+from .local_invoker import LocalServiceInvoker
+from .local_registry import LocalServiceRegistry
+
 DEFAULT_RETRY_BACKOFF_SECONDS = 0.05
 
 
@@ -75,6 +78,20 @@ class ServiceProxy:
             recovery_timeout=self._config.recovery_timeout,
             half_open_max_calls=self._config.half_open_max_calls,
         )
+
+    @classmethod
+    def for_local(
+        cls,
+        service: Service,
+        registry: LocalServiceRegistry,
+        config: Optional[ServiceProxyConfig] = None,
+    ) -> "ServiceProxy":
+        """Build a proxy backed by a :class:`LocalServiceRegistry`.
+
+        This is the single-process counterpart of constructing a proxy with a
+        transport invoker; interceptors and resilience policies are unchanged.
+        """
+        return cls(service, LocalServiceInvoker(registry), config)
 
     @property
     def service(self) -> Service:

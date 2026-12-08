@@ -18,6 +18,8 @@ from .lifecycle import (
     LifecycleHook,
     LifecycleManager,
 )
+from .local_invoker import LocalServiceInvoker
+from .local_registry import LocalServiceRegistry
 from .proxy import ServiceProxy, ServiceProxyConfig
 
 __all__ = [
@@ -35,6 +37,8 @@ __all__ = [
     "InternalSubscription",
     "LifecycleHook",
     "LifecycleManager",
+    "LocalServiceInvoker",
+    "LocalServiceRegistry",
     "ServiceProxy",
     "ServiceProxyConfig",
 ]

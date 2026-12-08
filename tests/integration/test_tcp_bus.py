@@ -106,5 +106,53 @@ class TestTCPNamingAndTopology:
         assert TCPEventBusBroker.topology is Topology.BROKER
 
 
+class TestTCPHeartbeat:
+    async def test_client_stays_connected_with_real_broker(self) -> None:
+        broker = TCPEventBusBroker(host="127.0.0.1", port=0)
+        broker.start()
+        bus = TCPEventBus(
+            host="127.0.0.1",
+            port=broker.port,
+            heartbeat_interval=0.02,
+            heartbeat_timeout=0.1,
+        )
+        try:
+            await bus.start()
+            await asyncio.sleep(0.15)
+            assert bus.is_started
+        finally:
+            await bus.stop()
+            broker.stop()
+
+    async def test_silent_peer_triggers_heartbeat_timeout(self) -> None:
+        async def _silent(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
+            try:
+                await reader.read()
+            finally:
+                writer.close()
+
+        server = await asyncio.start_server(_silent, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        bus = TCPEventBus(
+            host="127.0.0.1",
+            port=port,
+            heartbeat_interval=0.01,
+            heartbeat_timeout=0.03,
+        )
+        try:
+            await bus.start()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 1.0
+            while bus.is_started and loop.time() < deadline:
+                await asyncio.sleep(0.01)
+            assert not bus.is_started
+        finally:
+            await bus.stop()
+            server.close()
+            await server.wait_closed()
+
+
 async def _noop_handler(_message: EventMessage) -> None:
     return None

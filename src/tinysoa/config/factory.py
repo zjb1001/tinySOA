@@ -46,6 +46,16 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
                 "reconnect_stable_s", 5.0, minimum=0.001
             ),
             write_timeout=write_timeout,
+            heartbeat_interval=(
+                None
+                if config.options.get("heartbeat_interval_s") is None
+                else config.option_float("heartbeat_interval_s", 10.0, minimum=0.001)
+            ),
+            heartbeat_timeout=(
+                None
+                if config.options.get("heartbeat_timeout_s") is None
+                else config.option_float("heartbeat_timeout_s", 30.0, minimum=0.002)
+            ),
         )
     if config.kind is EventBusKind.SOMEIP:
         return _create_someip_bus(config)

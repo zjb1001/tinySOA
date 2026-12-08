@@ -18,11 +18,13 @@ from .stream import MessageStream
 # {"action":"subscribe","topic":"foo"}
 # {"action":"unsubscribe","topic":"foo"}
 # {"action":"publish","message":{EventMessage}}
+# {"action":"ping"}
 #
 # Broker -> Client messages:
 # {"type":"subscribed","topic":"foo"}
 # {"type":"unsubscribed","topic":"foo"}
 # {"type":"message","message":{EventMessage}}
+# {"type":"pong"}
 
 
 class TCPEventBusBroker(EventBusBroker):
@@ -146,6 +148,8 @@ class TCPEventBusBroker(EventBusBroker):
                             if not subscribers:
                                 del self._topic_clients[topic]
                     self._send_json(conn, {"type": "unsubscribed", "topic": topic})
+                elif action == "ping":
+                    self._send_json(conn, {"type": "pong"})
                 elif action == "publish":
                     msg_dict = data.get("message")
                     if not msg_dict:
@@ -310,6 +314,8 @@ class TCPEventBus(BrokerEventBus):
         reconnect_max_delay: float = 5.0,
         reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
+        heartbeat_interval: Optional[float] = None,
+        heartbeat_timeout: Optional[float] = None,
     ):
         self.host = host
         self.port = port
@@ -322,6 +328,8 @@ class TCPEventBus(BrokerEventBus):
             reconnect_max_delay=reconnect_max_delay,
             reconnect_stable=reconnect_stable,
             write_timeout=write_timeout,
+            heartbeat_interval=heartbeat_interval,
+            heartbeat_timeout=heartbeat_timeout,
         )
 
 

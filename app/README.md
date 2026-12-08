@@ -186,9 +186,9 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 | `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP）；`auto_start_broker` 仅验证用 |
 
 **嵌套 custom 键可由环境变量覆盖**：`TINYSOA_CUSTOM_PAYMENT__TIMEOUT_MS` 会映射到
-`custom.payment.timeout_ms`（`__` 分层，值 JSON-first）；CLI override 仍在 env 之后
-应用，因此 `--payment-*` 优先。已知整数字段与 custom 的 `0/1` 保持整数，不再被
-误解析为 bool。
+`custom.payment.timeout_ms`（`__` 分层，值 JSON-first；env 路径会小写化，文件 key
+需使用小写/下划线形式才能被覆盖）；CLI override 仍在 env 之后应用，因此
+`--payment-*` 优先。已知整数字段与 custom 的 `0/1` 保持整数，不再被误解析为 bool。
 
 切换传输只改配置，业务服务代码不变：
 

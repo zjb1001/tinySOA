@@ -41,35 +41,40 @@ class ConfigLoader:
         if path.is_dir():
             raise ValidationError(f"Failed to read config file {path}: is a directory")
 
+        if path.suffix not in (".yaml", ".yml", ".json"):
+            raise ValidationError(f"Unsupported file format: {path.suffix}")
+
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                if path.suffix in (".yaml", ".yml"):
-                    try:
-                        import yaml
-                    except ImportError as exc:
-                        raise ValidationError(
-                            "PyYAML not installed. Install with: pip install pyyaml"
-                        ) from exc
-                    try:
-                        data = yaml.safe_load(f)
-                    except yaml.YAMLError as exc:
-                        raise ValidationError(
-                            f"Failed to parse config file {path}: {exc}"
-                        ) from exc
-                elif path.suffix == ".json":
-                    try:
-                        data = json.load(f)
-                    except json.JSONDecodeError as exc:
-                        raise ValidationError(
-                            f"Failed to parse config file {path}: {exc}"
-                        ) from exc
-                else:
-                    raise ValidationError(f"Unsupported file format: {path.suffix}")
+            text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise ValidationError(f"Failed to read config file {path}: {exc}") from exc
 
-        if data is None:
+        # An empty file is a valid "no config" document; an explicit
+        # ``null`` is not a mapping and is rejected below.
+        if not text.strip():
             return {}
+
+        if path.suffix in (".yaml", ".yml"):
+            try:
+                import yaml
+            except ImportError as exc:
+                raise ValidationError(
+                    "PyYAML not installed. Install with: pip install pyyaml"
+                ) from exc
+            try:
+                data = yaml.safe_load(text)
+            except yaml.YAMLError as exc:
+                raise ValidationError(
+                    f"Failed to parse config file {path}: {exc}"
+                ) from exc
+        else:
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ValidationError(
+                    f"Failed to parse config file {path}: {exc}"
+                ) from exc
+
         if not isinstance(data, Mapping):
             raise ValidationError(
                 f"Config file {path} must contain a mapping at the top level"

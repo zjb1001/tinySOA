@@ -76,6 +76,24 @@ def test_top_level_non_mapping_is_rejected(tmp_path: Path, entrypoint: str) -> N
             loader.load_from_file(path)
 
 
+def test_empty_file_uses_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "empty.json"
+    path.write_text("", encoding="utf-8")
+
+    config = ConfigLoader().load(file_path=path)
+
+    assert config.runtime.thread_pool_size == 10
+    assert config.eventbus.kind == "inmemory"
+
+
+def test_explicit_null_top_level_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "null.json"
+    path.write_text("null", encoding="utf-8")
+
+    with pytest.raises(ValidationError, match="must contain a mapping"):
+        ConfigLoader().load(file_path=path)
+
+
 def test_unsupported_suffix_is_rejected(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text("title = 'x'", encoding="utf-8")

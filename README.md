@@ -136,8 +136,9 @@ bus = create_event_bus_from_config(config)   # 按 config.eventbus.kind 选择�
 
 环境变量支持 `TINYSOA_EVENTBUS_KIND`、`TINYSOA_EVENTBUS_OPTIONS__PORT`、
 `TINYSOA_EVENTBUS_BINDINGS`（JSON list）。显式传入的配置文件缺失、不可读或解析失败
-会抛 `ValidationError`；`custom.*` 支持 `TINYSOA_CUSTOM_<PATH>`（`__` 分层，
-值 JSON-first，非 JSON 回退既有标量规则，`0/1` 保持整数）。
+会抛 `ValidationError`（空文件视为空配置，显式 `null` 报错）；`custom.*` 支持
+`TINYSOA_CUSTOM_<PATH>`（`__` 分层，env 路径小写化，值 JSON-first，非 JSON 回退
+既有标量规则，`0/1` 保持整数）。
 
 TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_backoff_s`、
 `reconnect_max_delay_s`、`reconnect_stable_s`、`write_timeout_s`、

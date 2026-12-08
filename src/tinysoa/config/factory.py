@@ -23,12 +23,29 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
     if config.kind is EventBusKind.INMEMORY:
         return InMemoryEventBus()
     if config.kind is EventBusKind.TCP:
+        write_timeout_raw = config.options.get("write_timeout_s")
+        write_timeout = (
+            None
+            if write_timeout_raw is None
+            else config.option_float("write_timeout_s", 1.0, minimum=0.001)
+        )
         return TCPEventBus(
             host=config.option_str("host", "127.0.0.1"),
             port=config.option_int("port", 8765, minimum=1, maximum=65535),
             connect_timeout=config.option_float(
                 "connect_timeout_s", 2.0, minimum=0.001
             ),
+            reconnect_attempts=config.option_int("reconnect_attempts", 0, minimum=0),
+            reconnect_backoff=config.option_float(
+                "reconnect_backoff_s", 0.1, minimum=0.0
+            ),
+            reconnect_max_delay=config.option_float(
+                "reconnect_max_delay_s", 5.0, minimum=0.0
+            ),
+            reconnect_stable=config.option_float(
+                "reconnect_stable_s", 5.0, minimum=0.001
+            ),
+            write_timeout=write_timeout,
         )
     if config.kind is EventBusKind.SOMEIP:
         return _create_someip_bus(config)

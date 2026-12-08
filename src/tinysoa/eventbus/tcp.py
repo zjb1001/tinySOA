@@ -220,12 +220,17 @@ class TCPMessageStream(MessageStream):
         connect_timeout: Optional[float] = None,
     ):
         if connect_timeout is not None:
-            if (
-                isinstance(connect_timeout, bool)
-                or not isinstance(connect_timeout, (int, float))
-                or not math.isfinite(connect_timeout)
-                or connect_timeout <= 0
+            if isinstance(connect_timeout, bool) or not isinstance(
+                connect_timeout, (int, float)
             ):
+                raise ValidationError(
+                    "TCPMessageStream.connect_timeout must be a positive number"
+                )
+            try:
+                finite = math.isfinite(connect_timeout)
+            except OverflowError:
+                finite = False
+            if not finite or connect_timeout <= 0:
                 raise ValidationError(
                     "TCPMessageStream.connect_timeout must be a positive number"
                 )
@@ -300,6 +305,11 @@ class TCPEventBus(BrokerEventBus):
         host: str = "127.0.0.1",
         port: int = 8765,
         connect_timeout: Optional[float] = None,
+        reconnect_attempts: int = 0,
+        reconnect_backoff: float = 0.1,
+        reconnect_max_delay: float = 5.0,
+        reconnect_stable: float = 5.0,
+        write_timeout: Optional[float] = None,
     ):
         self.host = host
         self.port = port
@@ -307,6 +317,11 @@ class TCPEventBus(BrokerEventBus):
         super().__init__(
             TCPMessageStream(host, port, connect_timeout=connect_timeout),
             name=f"tcp-{host}:{port}",
+            reconnect_attempts=reconnect_attempts,
+            reconnect_backoff=reconnect_backoff,
+            reconnect_max_delay=reconnect_max_delay,
+            reconnect_stable=reconnect_stable,
+            write_timeout=write_timeout,
         )
 
 

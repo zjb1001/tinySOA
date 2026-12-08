@@ -46,6 +46,8 @@ class BrokerEventBus(ManagedEventBus):
         reconnect_max_delay: float = 5.0,
         reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
+        heartbeat_interval: Optional[float] = None,
+        heartbeat_timeout: Optional[float] = None,
     ):
         super().__init__()
         if (
@@ -65,6 +67,28 @@ class BrokerEventBus(ManagedEventBus):
         if write_timeout is not None:
             if not _is_finite_number(write_timeout) or write_timeout <= 0:
                 raise ValidationError("write_timeout must be a positive number")
+        if heartbeat_interval is None:
+            if heartbeat_timeout is not None:
+                raise ValidationError(
+                    "heartbeat_timeout requires heartbeat_interval to be set"
+                )
+        else:
+            if not _is_finite_number(heartbeat_interval) or heartbeat_interval <= 0:
+                raise ValidationError("heartbeat_interval must be a positive number")
+            if heartbeat_timeout is None:
+                heartbeat_timeout = heartbeat_interval * 3.0
+                if not _is_finite_number(heartbeat_timeout):
+                    raise ValidationError(
+                        "heartbeat_timeout derived from heartbeat_interval "
+                        "must be finite"
+                    )
+            elif (
+                not _is_finite_number(heartbeat_timeout)
+                or heartbeat_timeout <= heartbeat_interval
+            ):
+                raise ValidationError(
+                    "heartbeat_timeout must be greater than heartbeat_interval"
+                )
 
         self._stream = stream
         self._name = name
@@ -73,10 +97,17 @@ class BrokerEventBus(ManagedEventBus):
         self._reconnect_max_delay = float(reconnect_max_delay)
         self._reconnect_stable = float(reconnect_stable)
         self._write_timeout = None if write_timeout is None else float(write_timeout)
+        self._heartbeat_interval = (
+            None if heartbeat_interval is None else float(heartbeat_interval)
+        )
+        self._heartbeat_timeout = (
+            None if heartbeat_timeout is None else float(heartbeat_timeout)
+        )
         self._reader_task: Optional[asyncio.Task[None]] = None
         self._handlers: Dict[str, List[Subscription]] = {}
         self._started = False
         self._stopping = False
+        self._inbound_seen = False
 
     @property
     def is_started(self) -> bool:
@@ -93,6 +124,14 @@ class BrokerEventBus(ManagedEventBus):
     @property
     def write_timeout(self) -> Optional[float]:
         return self._write_timeout
+
+    @property
+    def heartbeat_interval(self) -> Optional[float]:
+        return self._heartbeat_interval
+
+    @property
+    def heartbeat_timeout(self) -> Optional[float]:
+        return self._heartbeat_timeout
 
     async def start(self) -> None:
         """Open the stream and start the reader/reconnect task."""
@@ -226,6 +265,7 @@ class BrokerEventBus(ManagedEventBus):
                 if not first_connection:
                     await self._resubscribe()
                 first_connection = False
+                self._inbound_seen = False
                 await self._read_until_closed()
             except asyncio.CancelledError:
                 raise
@@ -243,8 +283,12 @@ class BrokerEventBus(ManagedEventBus):
 
             # Reset the budget only after a connection proved stable for a
             # while.  A flapping broker that accepts, sends one frame (ack or
-            # event), and drops must keep consuming the budget.
-            if uptime >= self._reconnect_stable:
+            # event), and drops must keep consuming the budget.  With heartbeat
+            # enabled, uptime alone is not proof: a silent half-open link looks
+            # stable until the timeout fires, so require inbound traffic too.
+            if uptime >= self._reconnect_stable and (
+                self._heartbeat_interval is None or self._inbound_seen
+            ):
                 attempt = 0
 
             if self._stopping or self._reconnect_attempts <= 0:
@@ -274,11 +318,40 @@ class BrokerEventBus(ManagedEventBus):
             await self._drain(label="resubscribe")
 
     async def _read_until_closed(self) -> None:
-        """Read and dispatch frames until the stream reports EOF."""
+        """Read and dispatch frames; probe an idle link with heartbeats."""
+        loop = asyncio.get_running_loop()
+        last_inbound = loop.time()
         while True:
-            line = await self._stream.readline()
+            interval = self._heartbeat_interval
+            if interval is None:
+                line = await self._stream.readline()
+            else:
+                timeout = self._heartbeat_timeout
+                assert timeout is not None  # guaranteed by __init__
+                idle = loop.time() - last_inbound
+                if idle >= timeout:
+                    raise UnavailableError(
+                        f"broker heartbeat timed out after {timeout}s"
+                    )
+                wait = min(interval, timeout - idle)
+                try:
+                    line = await asyncio.wait_for(self._stream.readline(), timeout=wait)
+                except asyncio.TimeoutError:
+                    # No inbound traffic for one interval: ask the broker to
+                    # prove the connection is still alive.
+                    try:
+                        self._stream.write(
+                            json.dumps({"action": "ping"}).encode("utf-8") + b"\n"
+                        )
+                    except StateError as exc:
+                        raise UnavailableError(
+                            "broker stream closed while sending heartbeat"
+                        ) from exc
+                    continue
             if not line:
                 return
+            self._inbound_seen = True
+            last_inbound = loop.time()
             try:
                 data = json.loads(line.decode("utf-8").strip())
             except (UnicodeDecodeError, json.JSONDecodeError):
@@ -300,3 +373,6 @@ class BrokerEventBus(ManagedEventBus):
                     logger.exception(
                         "broker event handler failed for topic %s", message.topic
                     )
+            # Handler time is not link idleness: restart the idle clock now so a
+            # slow handler cannot make a healthy connection look dead.
+            last_inbound = loop.time()

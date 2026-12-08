@@ -89,6 +89,21 @@ def test_someip_bindings_and_duplicate_topics() -> None:
         )
 
 
+def test_eventbus_rejects_transport_invalid_options() -> None:
+    with pytest.raises(ValidationError):
+        Config.from_dict({"eventbus": {"kind": "tcp", "options": {"port": 0}}})
+
+    with pytest.raises(ValidationError):
+        Config.from_dict(
+            {
+                "eventbus": {
+                    "kind": "someip",
+                    "bindings": [{"topic": "missing.ids"}],
+                }
+            }
+        )
+
+
 def test_eventbus_rejects_unknown_kind_and_field() -> None:
     with pytest.raises(ValidationError, match="Invalid eventbus.kind"):
         Config.from_dict({"eventbus": {"kind": "quic"}})

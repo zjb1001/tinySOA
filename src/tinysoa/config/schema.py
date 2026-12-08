@@ -403,7 +403,10 @@ class EventBusSettings:
             raise ValidationError(
                 "eventbus.kind='someip' requires at least one binding"
             )
-        self.to_event_bus_config()
+        # Local import avoids a schema <-> factory import cycle at module load.
+        from .factory import create_event_bus
+
+        create_event_bus(self.to_event_bus_config())
 
     @classmethod
     def from_dict(cls, data: Any) -> "EventBusSettings":

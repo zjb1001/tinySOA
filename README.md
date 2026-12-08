@@ -213,6 +213,10 @@ from tinysoa.runtime import LocalServiceRegistry, ServiceProxy
 
 registry = LocalServiceRegistry()
 registry.bind(service, service_instance)   # 描述符 + 实现实例
+# 或从描述符列表 + 实例表构建：
+# registry = LocalServiceRegistry.from_instances(
+#     container.list_services(), {service.id: service_instance}
+# )
 
 proxy = ServiceProxy.for_local(service, registry, ServiceProxyConfig(timeout=1.0))
 response = await proxy.call("say_hello", {"name": "Ada"})

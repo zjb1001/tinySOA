@@ -8,7 +8,7 @@ discovery, leasing, or network I/O.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Optional, Set
+from typing import Any, Dict, Iterable, Mapping, Optional, Set
 
 from tinysoa.api.service_api import ServiceRegistry
 from tinysoa.core.errors import DuplicateError
@@ -29,6 +29,25 @@ class LocalServiceRegistry(ServiceRegistry):
         self._services: Dict[int, Service] = {}
         self._instances: Dict[int, Any] = {}
         self._name_index: Dict[str, Set[int]] = {}
+
+    @classmethod
+    def from_instances(
+        cls,
+        services: Iterable[Service],
+        instances: Mapping[int, Any],
+    ) -> "LocalServiceRegistry":
+        """Build a registry from descriptors and an ``id -> instance`` map.
+
+        Descriptors without a matching instance are left unregistered so an
+        invocation fails explicitly with ``NotFoundError`` instead of silently
+        calling a stale object.
+        """
+        registry = cls()
+        for service in services:
+            instance = instances.get(service.id)
+            if instance is not None:
+                registry.bind(service, instance)
+        return registry
 
     def register(self, service: Service) -> None:
         """Register a descriptor, keeping the same-object case idempotent."""

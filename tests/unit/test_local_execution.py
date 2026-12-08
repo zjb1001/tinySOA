@@ -120,6 +120,22 @@ def test_registry_bind_lookup_and_deregister() -> None:
     assert list(registry.list_services()) == []
 
 
+def test_registry_from_instances_skips_unbound_descriptors() -> None:
+    first = make_service()
+    second = Service(
+        name="other", id=0x5678, version="1.0.0", methods=[Method("ping", 2)]
+    )
+    instance = Calc()
+
+    registry = LocalServiceRegistry.from_instances(
+        [first, second], {first.id: instance}
+    )
+
+    assert registry.find_by_id(first.id) is first
+    assert registry.find_by_id(second.id) is None
+    assert registry.get_instance(first.id) is instance
+
+
 async def test_invoke_by_id_name_and_method_model() -> None:
     service = make_running_service()
     instance = Calc()

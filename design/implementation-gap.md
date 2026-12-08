@@ -20,6 +20,9 @@
 - **EventBus 配置段（2026-12）**：`Config` 新增 `eventbus`（kind/options/bindings）；
   `ConfigLoader` 支持 `TINYSOA_EVENTBUS_*`（含 `OPTIONS__*` 与 JSON bindings）；
   `create_event_bus_from_config` 从根配置直接构建总线。事件-topic 自动绑定仍待做。
+- **TCP connect timeout（2026-12）**：`TCPMessageStream` / `TCPEventBus` 支持
+  `connect_timeout_s`（配置工厂默认 2s），超时抛 `UnavailableError`，启动不再无限挂起。
+  重连/背压/心跳仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -153,7 +156,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器 | 无连接超时/重连/背压/心跳；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐，不单独拆协议文档 |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 `connect_timeout_s`（默认 2s） | 无重连/背压/心跳；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)
@@ -236,7 +239,7 @@
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
 | EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config` 已落地 | 事件-topic 自动绑定待做；custom 嵌套 env/`0/1`/缺失文件仍待收敛 |
-| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | 无 connect timeout/重连/背压/心跳 | Phase 3：有界连接、重连重订阅、有界队列；观测连接状态 |
+| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect timeout 已落地；重连/背压/心跳待做 | Phase 3：重连重订阅、有界队列；观测连接状态 |
 | 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 
 ---
@@ -276,7 +279,7 @@ Phase 3 (v0.3 — 生产级)
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
   🟡 eventbus 配置段已落地；事件-topic 自动绑定待做（06 §2）
-  → TCP 连接管理：超时/重连/背压（02）
+  🟡 TCP connect timeout 已落地；重连/背压/心跳待做（02）
   → timeout/error 指标口径（07）
   → ConnectionManager / 连接池
 

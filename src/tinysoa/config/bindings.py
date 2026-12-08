@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -139,3 +140,32 @@ class EventBusConfig:
         if not isinstance(value, bool):
             raise ValidationError(f"EventBusConfig.options.{key} must be a boolean")
         return value
+
+    def option_float(
+        self,
+        key: str,
+        default: float,
+        *,
+        minimum: Optional[float] = None,
+        maximum: Optional[float] = None,
+    ) -> float:
+        """Return a finite float endpoint option."""
+        value = self.options.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValidationError(
+                f"EventBusConfig.options.{key} must be a finite number"
+            )
+        result = float(value)
+        if not math.isfinite(result):
+            raise ValidationError(
+                f"EventBusConfig.options.{key} must be a finite number"
+            )
+        if minimum is not None and result < minimum:
+            raise ValidationError(
+                f"EventBusConfig.options.{key} must be >= {minimum}, got {result}"
+            )
+        if maximum is not None and result > maximum:
+            raise ValidationError(
+                f"EventBusConfig.options.{key} must be <= {maximum}, got {result}"
+            )
+        return result

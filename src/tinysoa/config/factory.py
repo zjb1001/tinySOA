@@ -26,6 +26,9 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
         return TCPEventBus(
             host=config.option_str("host", "127.0.0.1"),
             port=config.option_int("port", 8765, minimum=1, maximum=65535),
+            connect_timeout=config.option_float(
+                "connect_timeout_s", 2.0, minimum=0.001
+            ),
         )
     if config.kind is EventBusKind.SOMEIP:
         return _create_someip_bus(config)

@@ -310,6 +310,8 @@ class TCPEventBus(BrokerEventBus):
         reconnect_max_delay: float = 5.0,
         reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
+        max_inflight_publishes: Optional[int] = None,
+        publish_overflow: str = "block",
     ):
         self.host = host
         self.port = port
@@ -322,6 +324,8 @@ class TCPEventBus(BrokerEventBus):
             reconnect_max_delay=reconnect_max_delay,
             reconnect_stable=reconnect_stable,
             write_timeout=write_timeout,
+            max_inflight_publishes=max_inflight_publishes,
+            publish_overflow=publish_overflow,
         )
 
 

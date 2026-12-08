@@ -46,6 +46,12 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
                 "reconnect_stable_s", 5.0, minimum=0.001
             ),
             write_timeout=write_timeout,
+            max_inflight_publishes=(
+                config.option_int("max_inflight_publishes", 1, minimum=1)
+                if "max_inflight_publishes" in config.options
+                else None
+            ),
+            publish_overflow=config.option_str("publish_overflow", "block"),
         )
     if config.kind is EventBusKind.SOMEIP:
         return _create_someip_bus(config)

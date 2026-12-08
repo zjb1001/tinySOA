@@ -141,7 +141,9 @@ TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_back
 `reconnect_max_delay_s`、`reconnect_stable_s`、`write_timeout_s`；超时/背压抛
 `UnavailableError`。重连预算只在连接稳定超过 `reconnect_stable_s`（默认 5s）后
 重置，单帧消息或控制 ack 都不重置；`write_timeout_s` 只限制调用方等待，已写入
-缓冲的帧仍可能送达，重试可能重复（at-least-once）。
+缓冲的帧仍可能送达，重试可能重复（at-least-once）。`max_inflight_publishes` +
+`publish_overflow`（`block`/`error`/`drop`）限制并发在途发布，溢出时按策略阻塞、
+抛 `UnavailableError` 或丢弃；丢弃次数见 `dropped_publishes`。
 
 以最简的 `InMemoryEventBus` 为例：
 

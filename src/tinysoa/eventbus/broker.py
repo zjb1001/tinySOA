@@ -46,6 +46,8 @@ class BrokerEventBus(ManagedEventBus):
         reconnect_max_delay: float = 5.0,
         reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
+        max_inflight_publishes: Optional[int] = None,
+        publish_overflow: str = "block",
     ):
         super().__init__()
         if (
@@ -65,6 +67,17 @@ class BrokerEventBus(ManagedEventBus):
         if write_timeout is not None:
             if not _is_finite_number(write_timeout) or write_timeout <= 0:
                 raise ValidationError("write_timeout must be a positive number")
+        if max_inflight_publishes is not None:
+            if (
+                isinstance(max_inflight_publishes, bool)
+                or not isinstance(max_inflight_publishes, int)
+                or max_inflight_publishes < 1
+            ):
+                raise ValidationError("max_inflight_publishes must be an integer >= 1")
+        if publish_overflow not in ("block", "error", "drop"):
+            raise ValidationError(
+                "publish_overflow must be one of 'block', 'error', 'drop'"
+            )
 
         self._stream = stream
         self._name = name
@@ -73,6 +86,12 @@ class BrokerEventBus(ManagedEventBus):
         self._reconnect_max_delay = float(reconnect_max_delay)
         self._reconnect_stable = float(reconnect_stable)
         self._write_timeout = None if write_timeout is None else float(write_timeout)
+        self._max_inflight_publishes = max_inflight_publishes
+        self._publish_overflow = publish_overflow
+        self._inflight_publishes = 0
+        self._dropped_publishes = 0
+        self._publish_slot = asyncio.Event()
+        self._publish_slot.set()
         self._reader_task: Optional[asyncio.Task[None]] = None
         self._handlers: Dict[str, List[Subscription]] = {}
         self._started = False
@@ -93,6 +112,22 @@ class BrokerEventBus(ManagedEventBus):
     @property
     def write_timeout(self) -> Optional[float]:
         return self._write_timeout
+
+    @property
+    def max_inflight_publishes(self) -> Optional[int]:
+        return self._max_inflight_publishes
+
+    @property
+    def publish_overflow(self) -> str:
+        return self._publish_overflow
+
+    @property
+    def inflight_publishes(self) -> int:
+        return self._inflight_publishes
+
+    @property
+    def dropped_publishes(self) -> int:
+        return self._dropped_publishes
 
     async def start(self) -> None:
         """Open the stream and start the reader/reconnect task."""
@@ -136,12 +171,50 @@ class BrokerEventBus(ManagedEventBus):
         if error is not None:
             raise error
 
+    def _try_acquire_publish_slot(self) -> bool:
+        limit = self._max_inflight_publishes
+        if limit is None or self._inflight_publishes < limit:
+            self._inflight_publishes += 1
+            if limit is not None and self._inflight_publishes >= limit:
+                self._publish_slot.clear()
+            return True
+        return False
+
+    async def _acquire_publish_slot(self) -> bool:
+        if self._try_acquire_publish_slot():
+            return True
+        if self._publish_overflow == "error":
+            raise UnavailableError(
+                f"broker publish queue full (max {self._max_inflight_publishes})"
+            )
+        if self._publish_overflow == "drop":
+            self._dropped_publishes += 1
+            return False
+        while not self._try_acquire_publish_slot():
+            self._publish_slot.clear()
+            if not self._try_acquire_publish_slot():
+                await self._publish_slot.wait()
+        return True
+
+    def _release_publish_slot(self) -> None:
+        self._inflight_publishes -= 1
+        self._publish_slot.set()
+
     async def publish(self, message: EventMessage) -> None:
-        """Send one event through the broker stream."""
+        """Send one event through the broker stream.
+
+        With ``max_inflight_publishes`` set, at most that many publishes may
+        be in flight; overflow follows ``publish_overflow``.
+        """
         stream = self._require_stream()
-        frame = {"action": "publish", "message": message.to_dict()}
-        stream.write(json.dumps(frame).encode("utf-8") + b"\n")
-        await self._drain(label="publish")
+        if not await self._acquire_publish_slot():
+            return
+        try:
+            frame = {"action": "publish", "message": message.to_dict()}
+            stream.write(json.dumps(frame).encode("utf-8") + b"\n")
+            await self._drain(label="publish")
+        finally:
+            self._release_publish_slot()
 
     async def _drain(self, *, label: str) -> None:
         """Wait for the stream to flush, optionally bounded by ``write_timeout``.

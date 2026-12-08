@@ -23,9 +23,10 @@
 - **TCP 连接管理（2026-12）**：`TCPMessageStream` / `TCPEventBus` 支持
   `connect_timeout_s`（配置工厂默认 2s）、`reconnect_attempts` + 指数退避 +
   重订阅、`reconnect_stable_s`（连接稳定阈值，默认 5s）、`write_timeout_s`
-  （有界 drain）。重连预算仅在连接稳定超过阈值后重置，单帧消息/控制 ack 不重置；
+  （有界 drain）、`max_inflight_publishes` / `publish_overflow`（有界在途发布，
+  block/error/drop）。重连预算仅在连接稳定超过阈值后重置，单帧消息/控制 ack 不重置；
   write timeout 只约束调用方等待，缓冲帧可能仍送达。超时/背压抛
-  `UnavailableError`；heartbeat 与有界发送队列仍待做。
+  `UnavailableError`；关闭排空语义仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -159,7 +160,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout | 无 heartbeat/有界发送队列；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout、有界在途发布 | 无 heartbeat；关闭排空语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)
@@ -282,7 +283,7 @@ Phase 3 (v0.3 — 生产级)
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
   🟡 eventbus 配置段已落地；事件-topic 自动绑定待做（06 §2）
-  🟡 TCP connect/reconnect/write timeout 已落地；heartbeat/有界队列待做（02）
+  🟡 TCP connect/reconnect/write timeout/有界在途发布已落地；heartbeat、关闭排空待做（02）
   → timeout/error 指标口径（07）
   → ConnectionManager / 连接池
 

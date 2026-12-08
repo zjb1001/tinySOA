@@ -6,7 +6,7 @@ This is the file a developer reads to learn the wiring order:
 2. create the container, control-plane dispatcher and lifecycle manager;
 3. bind service instances in a ``LocalServiceRegistry`` and build proxies;
 4. register EventBus publisher/subscriber facades;
-5. start declarative services in dependency order and stop them in reverse.
+5. start declarative services with ``start_services`` and stop them in reverse.
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from app.services import (
     OrderService,
     PaymentService,
 )
+from tinysoa import start_services
 from tinysoa.config import Config, EventBusKind, create_event_bus
 from tinysoa.core.errors import StateError, ValidationError
 from tinysoa.eventbus import ManagedEventBus, TopicPublisher
@@ -288,17 +289,6 @@ class AppRuntime:
         self.orders = OrderService(inventory_proxy, payment_proxy, self.emit)
         self.registry.bind(OrderService.service_descriptor(), self.orders)
 
-        # Register every descriptor before starting anything so the lifecycle
-        # manager can see the full dependency graph and publish
-        # DEPENDENCY_SATISFIED / DEPENDENCY_LOST facts for all dependents.
-        for service_cls in (
-            InventoryService,
-            PaymentService,
-            NotificationService,
-            OrderService,
-        ):
-            service_cls.register(self.container)
-
     async def _register_messaging(self) -> None:
         for topic in ORDER_TOPICS:
             publisher = self.bus.publisher(topic)
@@ -318,11 +308,20 @@ class AppRuntime:
             self._participants.append(subscriber)
 
     async def _start_services(self) -> None:
+        classes: List[Type[Any]] = []
+        instances: Dict[int, Any] = {}
         for service_cls, attribute in _START_ORDER:
             instance = getattr(self, attribute)
             if instance is None:
                 raise ValidationError(f"{attribute} service was not built")
-            await service_cls.start(instance=instance, lifecycle=self.lifecycle)
+            classes.append(service_cls)
+            instances[service_cls.service_descriptor().id] = instance
+        await start_services(
+            classes,
+            self.container,
+            instances=instances,
+            lifecycle=self.lifecycle,
+        )
 
     def _proxy_config(
         self,

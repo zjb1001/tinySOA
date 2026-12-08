@@ -8,6 +8,9 @@
 
 - **app 案例验证（2026-12）**：TinyMart 应用案例（本地分支 `feature/app-case`，未推送）
   反推的开发者体验缺口归并到 §2.10；只补验收标准与收敛路径，不新增设计文档。
+- **本地执行路径（2026-12）**：`LocalServiceRegistry` / `LocalServiceInvoker` /
+  `ServiceProxy.for_local` 已在 `feature/local-execution` 落地；单进程应用与测试不再
+  需要自写 invoker。远程 invoker 未改动。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -161,8 +164,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
-| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现；单进程需自写适配 | Phase 2: 本地实现 + 代理工厂（按 [03-api-design](03-api-design.md) §4 语义） |
-| 本地执行 / 客户端工厂 | ❌ | 无进程内 registry/invoker；`ServiceProxy` 需手工装配 | Phase 2: 单进程不写 invoker 即可用代理（见 §2.10） |
+| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` + `LocalServiceInvoker` | 远程仍仅 SOME/IP；本地执行已落地 | Phase 2 ✅ 本地；后续 SD/远程扩展 |
+| 本地执行 / 客户端工厂 | ✅ `LocalServiceRegistry` + `LocalServiceInvoker` + `ServiceProxy.for_local` | 无独立多实例 factory/LB | Phase 2 ✅ 基础路径；多实例/LB 后续 |
 | `Method.idempotent` / 错误分层 | ❌ | `Method` 无幂等字段；`RetryError` 包一切；TimeoutError 在 policies | Phase 2: 按 [03-api-design](03-api-design.md) §6 + [05-interceptors-plugins](05-interceptors-plugins.md) §2.4 收敛 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
 | `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
@@ -217,7 +220,7 @@
 
 | 缺口 | 现有设计依据 | 当前差距 | 收敛 / 验收 |
 |---|---|---|---|
-| 本地执行与客户端工厂 | [03](03-api-design.md) §4；[02](02-core-components.md) §4.4 | 无本地 invoker/registry；代理需手工装配 | Phase 2：单进程不写 invoker 即可用 `ServiceProxy`；目标非 RUNNING 时快速失败 |
+| 本地执行与客户端工厂 | [03](03-api-design.md) §4；[02](02-core-components.md) §4.4 | ✅ 基础路径已实现（`feature/local-execution`） | 已满足：单进程不写 invoker 即可用 `ServiceProxy`；非 RUNNING 快速失败；多实例/LB 不在本增量 |
 | 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | 类级 instance/status/lock；批量启停不跑 `on_start`；测试需固定 loop | Phase 2：多 runtime/多循环隔离；`start_all` 按依赖跑 hooks；锁不再类级 |
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `RetryError` 包一切；无 `BusinessError`/`idempotent`；超时取消可绕过补偿 | Phase 2：错误分层、幂等判定、取消契约；指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
@@ -244,7 +247,7 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ @Service 装饰器 → Container 的声明式封装 (2026-12)
   ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
-  → 本地执行 + 客户端工厂（03 §4）
+  ✅ 本地执行 + ServiceProxy.for_local (2026-12)；独立 client factory/LB 待后续
   → 声明式运行时作用域 + 批量 hooks（04）
   → 失败/取消/幂等模型（03 §6 / 05 §2.4）
   → SOME/IP SD 集成 → 分布式服务发现

@@ -1,11 +1,13 @@
 from .bindings import EventBusConfig, EventBusKind, TopicBinding
-from .factory import create_event_bus
+from .factory import create_event_bus, create_event_bus_from_config
 from .loader import ConfigLoader
 from .schema import (
     ClientConfig,
     CodecConfig,
     Config,
     ConfigSchema,
+    EventBusBindingConfig,
+    EventBusSettings,
     InterceptorConfig,
     NetworkConfig,
     RegistryConfig,
@@ -18,12 +20,15 @@ __all__ = [
     "Config",
     "ConfigLoader",
     "ConfigSchema",
+    "EventBusBindingConfig",
     "EventBusConfig",
     "EventBusKind",
+    "EventBusSettings",
     "InterceptorConfig",
     "NetworkConfig",
     "RegistryConfig",
     "ServiceIdentityConfig",
     "TopicBinding",
     "create_event_bus",
+    "create_event_bus_from_config",
 ]

@@ -26,6 +26,7 @@ from typing import (
 )
 
 from app.client import OrderClient
+from app.common.broker import BrokerHandle, maybe_start_broker
 from app.common.constants import (
     ORDER_CONFIRMED_TOPIC,
     ORDER_REJECTED_TOPIC,
@@ -93,6 +94,7 @@ class AppRuntime:
         self._publishers: Dict[str, TopicPublisher] = {}
         self._participants: List[Any] = []
         self._order_client: Optional[OrderClient] = None
+        self._broker: Optional[BrokerHandle] = None
         self._started = False
         self._stopped = False
         self._stopping = False
@@ -131,6 +133,22 @@ class AppRuntime:
             raise ValidationError("AppRuntime is not started")
         return self._order_client
 
+    async def wait_for_notifications(self, expected: int, timeout: float = 1.0) -> int:
+        """Wait until the notification subscriber has seen ``expected`` events.
+
+        InMemory delivery is immediate; a broker topology delivers through a
+        reader task, so the CLI waits briefly before building its summary.
+        """
+        if self.notifications is None:
+            return 0
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while (
+            len(self.notifications.notifications) < expected and loop.time() < deadline
+        ):
+            await asyncio.sleep(0.02)
+        return len(self.notifications.notifications)
+
     async def start(self) -> None:
         """Start the bus, wire messaging, then start services in order."""
         if self._started:
@@ -142,6 +160,7 @@ class AppRuntime:
             self._init_run_state()
         self._stopped = False
         try:
+            self._broker = maybe_start_broker(self.config, self.bus_config)
             await self._start_bus()
             self._build_services()
             await self._register_messaging()
@@ -202,6 +221,11 @@ class AppRuntime:
             cancelled = await self._teardown(
                 "stop event bus", self.bus.stop(), cancelled
             )
+            if self._broker is not None:
+                broker, self._broker = self._broker, None
+                cancelled = await self._teardown(
+                    "stop broker", broker.stop(), cancelled
+                )
             cancelled = await self._teardown(
                 "stop health monitor", self.health_monitor.stop(), cancelled
             )

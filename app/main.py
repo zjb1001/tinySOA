@@ -253,6 +253,7 @@ async def run_scenario(
         for index in range(order_count):
             order_id = f"order-{index + 1:03d}"
             results.append(await client.place_order(order_id, sku, quantity))
+        await runtime.wait_for_notifications(len(results), timeout=1.0)
         return runtime.summary(results)
     finally:
         await runtime.stop()

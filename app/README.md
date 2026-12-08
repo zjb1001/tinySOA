@@ -26,6 +26,9 @@ make -C app dry-run
 # 跑案例测试
 make -C app test
 
+# 本地验收：lint + test + 一次运行（不推送、不依赖远端 CI）
+make -C app validate
+
 # 直接运行（等价于 make run）
 PYTHONPATH=.:src:third_party/pysomeip/src \
   .venv/bin/python -m app.main --orders 3
@@ -48,6 +51,13 @@ health        : {'InventoryService': 'healthy', ...}
 control-plane : 6 event(s)
 audit         : 12 line(s)
 ```
+
+## 验证定位
+
+本案例是 tinySOA 的**开发者旅程验收夹具**，不是框架示例/产品：只使用公共 API，
+不修改 `src/tinysoa/`，默认只在本地运行。每个 app tag 记录对应的框架基线、
+测试结果、胶水 LOC 与已知缺口。完整的验证矩阵、tag 策略和失败分类见
+[VALIDATION.md](VALIDATION.md)。
 
 ## 目录
 

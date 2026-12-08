@@ -4,6 +4,8 @@ import time
 from enum import Enum
 from typing import Any, Awaitable, Callable, Optional
 
+from tinysoa.core.errors import BusinessError
+
 
 class CircuitBreakerState(str, Enum):
     CLOSED = "closed"
@@ -92,6 +94,10 @@ class CircuitBreaker:
 
         try:
             result = await func()
+        except BusinessError:
+            # Business rejections are expected outcomes, not infrastructure
+            # failures; do not move the breaker toward OPEN.
+            raise
         except Exception:
             self._record_failure()
             raise

@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、配置 schema 扩展 ✅；SD 全量发现、实例复用待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、错误分层 + `Method.idempotent` ✅、配置 schema 扩展 ✅；SD 全量发现、实例复用、取消/补偿契约待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 
@@ -183,6 +183,30 @@ async def resilient_invoke(ctx):
 - **RetryPolicy**：失败后按 backoff 策略重试（支持指数退避 + 随机抖动）
 - **TimeoutPolicy**：超时自动取消
 - **CircuitBreaker**：连续失败 N 次后熔断（OPEN），等待恢复窗口后半开试探（HALF_OPEN），成功则恢复（CLOSED）
+
+#### 业务错误与幂等
+
+- `BusinessError` 标记**预期业务拒绝**：`RetryPolicy` 不重试，`CircuitBreaker`
+  不计为基础设施失败。
+- 统一错误层新增 `UnavailableError` / `DecodeError` / `RemoteError`。
+- `@rpc(idempotent=True)` / `Method(..., idempotent=True)` 暴露幂等元数据，默认 `False`。
+
+```python
+from tinysoa import Service, rpc
+from tinysoa.core.errors import BusinessError
+
+@Service(service_id=0x1234)
+class OrderService:
+    @rpc(method_id=1, idempotent=True)
+    async def get_order(self, order_id: str) -> dict:
+        ...
+
+    @rpc(method_id=2)
+    async def create_order(self, order_id: str) -> dict:
+        raise BusinessError("out of stock")
+```
+
+完整的 `RetryError` 语义、取消/补偿契约仍是后续增量。
 
 #### 用 ServiceProxy 组合调用
 
@@ -380,6 +404,7 @@ Metrics/Tracing。完整的代码地图、配置说明和 DX 评分卡见
 - 看 [tests/unit/test_local_execution.py](tests/unit/test_local_execution.py) 了解**本地执行路径**
 - 看 [tests/unit/test_declarative_lifecycle.py](tests/unit/test_declarative_lifecycle.py) 了解**声明式 loop-safe 锁与 reset()**
 - 看 [tests/unit/test_declarative_batch_lifecycle.py](tests/unit/test_declarative_batch_lifecycle.py) 了解**批量 start_services/stop_services**
+- 看 [tests/unit/test_failure_model.py](tests/unit/test_failure_model.py) 了解 **BusinessError / idempotent / retry / breaker**
 - 看 [examples/local_dependency_events/](examples/local_dependency_events/) 了解**依赖事件 + 控制面**
 - 看 [src/tinysoa/runtime/health_monitor.py](src/tinysoa/runtime/health_monitor.py) 与
   [tests/unit/test_health_monitor.py](tests/unit/test_health_monitor.py) 了解**健康事实**
@@ -425,6 +450,8 @@ make -C examples topologies
 - **SOME/IP**：`SomeIPEventBus`、`SomeIPMethodInvoker` / `SomeIPMethodDispatcher`、
   `SomeIPService` 统一 publisher/subscriber/method 门面
 - **横切**：拦截器/插件（日志、指标、追踪、Auth）、Retry/Timeout/CircuitBreaker
+- **失败语义**：`BusinessError` / `UnavailableError` / `DecodeError` / `RemoteError`、
+  `Method.idempotent`；业务拒绝不重试、不计熔断
 - **配置与观测**：`ConfigLoader` / schema、事件总线工厂、Metrics/Tracing
 
 策略使用示例：

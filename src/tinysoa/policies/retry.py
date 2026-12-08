@@ -4,6 +4,8 @@ import asyncio
 import random
 from typing import Any, Awaitable, Callable, Iterable, Optional, Type
 
+from tinysoa.core.errors import BusinessError
+
 
 class RetryError(Exception):
     """Raised when retry attempts are exhausted."""
@@ -53,6 +55,9 @@ class RetryPolicy:
         for attempt in range(1, self.max_attempts + 1):
             try:
                 return await func()
+            except BusinessError:
+                # Expected business rejections are never retried.
+                raise
             except Exception as exc:  # catch broad, then decide
                 last_exc = exc
                 if attempt >= self.max_attempts or not self._should_retry(exc):

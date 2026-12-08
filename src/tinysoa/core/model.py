@@ -52,12 +52,15 @@ class Method:
     id: int
     input_schema: Optional[Dict[str, Any]] = None
     output_schema: Optional[Dict[str, Any]] = None
+    idempotent: bool = False
 
     def __post_init__(self):
         if not self.name:
             raise ValidationError("Method.name must be non-empty")
         if self.id < 0:
             raise ValidationError("Method.id must be >= 0")
+        if not isinstance(self.idempotent, bool):
+            raise ValidationError("Method.idempotent must be a boolean")
 
 
 @dataclass(frozen=True)

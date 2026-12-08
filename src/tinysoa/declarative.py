@@ -333,6 +333,7 @@ class RpcMetadata:
     method_id: int
     input_schema: Optional[Dict[str, Any]] = None
     output_schema: Optional[Dict[str, Any]] = None
+    idempotent: bool = False
 
 
 class _LoopBoundLock:
@@ -416,13 +417,18 @@ def rpc(
     method_id: int,
     input_schema: Optional[Dict[str, Any]] = None,
     output_schema: Optional[Dict[str, Any]] = None,
+    idempotent: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Mark an async method as a service method.
 
     The method name becomes ``Method.name`` and ``method_id`` becomes
-    ``Method.id``.  Only async instance methods are supported in this cut.
+    ``Method.id``.  ``idempotent=True`` marks the method as safe for retry
+    policies; the default is conservative.  Only async instance methods are
+    supported in this cut.
     """
     _validate_id(method_id, "method_id")
+    if not isinstance(idempotent, bool):
+        raise ValidationError("idempotent must be a boolean")
 
     def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
         if not inspect.iscoroutinefunction(func):
@@ -436,6 +442,7 @@ def rpc(
                 method_id=method_id,
                 input_schema=input_schema,
                 output_schema=output_schema,
+                idempotent=idempotent,
             ),
         )
         return func
@@ -458,6 +465,7 @@ def _collect_rpc_methods(cls: type) -> list[Method]:
                 id=metadata.method_id,
                 input_schema=metadata.input_schema,
                 output_schema=metadata.output_schema,
+                idempotent=metadata.idempotent,
             )
     return list(methods_by_name.values())
 

@@ -113,6 +113,72 @@ class AckThenCloseStream(MessageStream):
         return b""
 
 
+class MessageThenCloseStream(MessageStream):
+    """Deliver one event frame on every connection, then report EOF."""
+
+    def __init__(self) -> None:
+        self.opened = 0
+        self.writes: list[bytes] = []
+        self._is_open = False
+        self._sent = False
+
+    async def open(self) -> None:
+        if not self._is_open:
+            self._is_open = True
+            self.opened += 1
+            self._sent = False
+
+    async def close(self) -> None:
+        self._is_open = False
+
+    def write(self, frame: bytes) -> None:
+        self.writes.append(frame)
+
+    async def drain(self) -> None:
+        return None
+
+    async def readline(self) -> bytes:
+        if not self._sent:
+            self._sent = True
+            return (
+                b'{"type":"message","message":{"topic":"demo.topic",'
+                b'"payload":{}}}\n'
+            )
+        await asyncio.sleep(0)
+        return b""
+
+
+class OneShotThenHealthyStream(MessageStream):
+    """EOF on the first connection, then stay open on later connections."""
+
+    def __init__(self) -> None:
+        self.opened = 0
+        self.writes: list[bytes] = []
+        self.never = asyncio.Event()
+        self._is_open = False
+
+    async def open(self) -> None:
+        if not self._is_open:
+            self._is_open = True
+            self.opened += 1
+
+    async def close(self) -> None:
+        self._is_open = False
+
+    def write(self, frame: bytes) -> None:
+        self.writes.append(frame)
+
+    async def drain(self) -> None:
+        return None
+
+    async def readline(self) -> bytes:
+        if self.opened == 1:
+            await asyncio.sleep(0)
+            return b""
+        await self.never.wait()
+        return b""
+
+
 class SlowDrainStream(MessageStream):
     """Keep the connection open but make publish drain block."""
 
@@ -145,10 +211,9 @@ async def _wait_until(predicate, timeout: float = 1.0) -> None:  # type: ignore[
         await asyncio.sleep(0.01)
 
 
-def _subscribe_count(stream: ControlledStream | ClosingStream | SlowDrainStream) -> int:
-    if not hasattr(stream, "writes"):
-        return 0
-    return sum(1 for frame in stream.writes if b'"subscribe"' in frame)
+def _subscribe_count(stream: MessageStream) -> int:
+    writes = getattr(stream, "writes", [])
+    return sum(1 for frame in writes if b'"subscribe"' in frame)
 
 
 async def test_reconnect_resubscribes_topics() -> None:
@@ -215,6 +280,7 @@ def test_factory_passes_reconnect_and_write_options() -> None:
                 "reconnect_attempts": 2,
                 "reconnect_backoff_s": 0.01,
                 "reconnect_max_delay_s": 0.02,
+                "reconnect_stable_s": 0.25,
                 "write_timeout_s": 0.5,
             },
         )
@@ -222,7 +288,17 @@ def test_factory_passes_reconnect_and_write_options() -> None:
 
     assert isinstance(bus, BrokerEventBus)
     assert bus.reconnect_attempts == 2
+    assert bus.reconnect_stable == 0.25
     assert bus.write_timeout == 0.5
+
+
+def test_factory_defaults_preserve_old_behavior() -> None:
+    bus = create_event_bus(EventBusConfig(kind=EventBusKind.TCP))
+
+    assert isinstance(bus, BrokerEventBus)
+    assert bus.reconnect_attempts == 0
+    assert bus.reconnect_stable == 5.0
+    assert bus.write_timeout is None
 
 
 async def test_control_acks_do_not_reset_reconnect_budget() -> None:
@@ -240,15 +316,60 @@ async def test_control_acks_do_not_reset_reconnect_budget() -> None:
         return None
 
     bus.subscribe("demo.topic", handler)
-    await _wait_until(lambda: stream.opened >= 3)
+    await _wait_until(lambda: not bus.is_started and stream.opened == 3)
 
     # Old code reset the budget on any frame, so the tight loop kept opening
     # new connections long past the configured limit.
-    await asyncio.sleep(0.05)
+    await asyncio.sleep(0.02)
     assert stream.opened == 3
     assert not bus.is_started
 
     await bus.stop()
+
+
+async def test_single_message_does_not_reset_reconnect_budget() -> None:
+    """A broker that sends one event then drops must still consume budget."""
+    stream = MessageThenCloseStream()
+    bus = BrokerEventBus(
+        stream,
+        reconnect_attempts=2,
+        reconnect_backoff=0.001,
+        reconnect_max_delay=0.001,
+    )
+    await bus.start()
+
+    async def handler(_message: EventMessage) -> None:
+        return None
+
+    bus.subscribe("demo.topic", handler)
+    await _wait_until(lambda: not bus.is_started and stream.opened == 3)
+    await asyncio.sleep(0.02)
+    assert stream.opened == 3
+    assert not bus.is_started
+
+    await bus.stop()
+
+
+async def test_restart_resubscribes_retained_handlers() -> None:
+    """start() after the reader ended must replay still-registered topics."""
+    stream = OneShotThenHealthyStream()
+    bus = BrokerEventBus(stream)
+    await bus.start()
+    await asyncio.sleep(0)  # let the reader capture "no handlers yet"
+    bus.subscribe("demo.topic", _noop_handler)
+    assert _subscribe_count(stream) == 1
+
+    await _wait_until(lambda: not bus.is_started)
+    await bus.start()
+    await _wait_until(lambda: stream.opened >= 2 and _subscribe_count(stream) >= 2)
+    assert bus.is_started
+    assert bus.get_subscribers_count("demo.topic") == 1
+
+    await bus.stop()
+
+
+async def _noop_handler(_message: EventMessage) -> None:
+    return None
 
 
 async def test_reconnect_attempts_zero_is_one_shot() -> None:
@@ -292,6 +413,8 @@ async def test_start_during_backoff_does_not_spawn_second_reader() -> None:
         {"reconnect_attempts": True},
         {"reconnect_backoff": float("nan")},
         {"reconnect_max_delay": -0.1},
+        {"reconnect_stable": 0},
+        {"reconnect_backoff": 10**400},
         {"write_timeout": 0},
     ],
 )

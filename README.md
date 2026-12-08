@@ -119,9 +119,10 @@ tinySOA 提供三种事件总线，**换协议栈只需换一个实现**，上�
 | `SomeIPEventBus` | `PEER` | 车载/嵌入式 SOME/IP 协议（SD 发现，无中心） | pysomeip（`third_party/`） |
 
 TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_backoff_s`、
-`reconnect_max_delay_s`、`write_timeout_s`；超时/背压抛 `UnavailableError`。
-重连预算只在成功投递事件后重置（控制 ack 不重置）；`write_timeout_s` 只限制
-调用方等待，已写入缓冲的帧仍可能送达，重试可能重复（at-least-once）。
+`reconnect_max_delay_s`、`reconnect_stable_s`、`write_timeout_s`；超时/背压抛
+`UnavailableError`。重连预算只在连接稳定超过 `reconnect_stable_s`（默认 5s）后
+重置，单帧消息或控制 ack 都不重置；`write_timeout_s` 只限制调用方等待，已写入
+缓冲的帧仍可能送达，重试可能重复（at-least-once）。
 
 以最简的 `InMemoryEventBus` 为例：
 

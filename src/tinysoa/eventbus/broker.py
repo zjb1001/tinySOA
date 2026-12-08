@@ -15,6 +15,16 @@ from .stream import MessageStream
 logger = logging.getLogger(__name__)
 
 
+def _is_finite_number(value: object) -> bool:
+    """Return whether ``value`` is a finite int/float; huge ints are not."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class BrokerEventBus(ManagedEventBus):
     """EventBus client for the tinySOA broker wire protocol.
 
@@ -34,6 +44,7 @@ class BrokerEventBus(ManagedEventBus):
         reconnect_attempts: int = 0,
         reconnect_backoff: float = 0.1,
         reconnect_max_delay: float = 5.0,
+        reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
     ):
         super().__init__()
@@ -47,20 +58,12 @@ class BrokerEventBus(ManagedEventBus):
             ("reconnect_backoff", reconnect_backoff),
             ("reconnect_max_delay", reconnect_max_delay),
         ):
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value < 0
-            ):
+            if not _is_finite_number(value) or value < 0:
                 raise ValidationError(f"{field_name} must be a finite number >= 0")
+        if not _is_finite_number(reconnect_stable) or reconnect_stable <= 0:
+            raise ValidationError("reconnect_stable must be a positive number")
         if write_timeout is not None:
-            if (
-                isinstance(write_timeout, bool)
-                or not isinstance(write_timeout, (int, float))
-                or not math.isfinite(write_timeout)
-                or write_timeout <= 0
-            ):
+            if not _is_finite_number(write_timeout) or write_timeout <= 0:
                 raise ValidationError("write_timeout must be a positive number")
 
         self._stream = stream
@@ -68,6 +71,7 @@ class BrokerEventBus(ManagedEventBus):
         self._reconnect_attempts = reconnect_attempts
         self._reconnect_backoff = float(reconnect_backoff)
         self._reconnect_max_delay = float(reconnect_max_delay)
+        self._reconnect_stable = float(reconnect_stable)
         self._write_timeout = None if write_timeout is None else float(write_timeout)
         self._reader_task: Optional[asyncio.Task[None]] = None
         self._handlers: Dict[str, List[Subscription]] = {}
@@ -81,6 +85,10 @@ class BrokerEventBus(ManagedEventBus):
     @property
     def reconnect_attempts(self) -> int:
         return self._reconnect_attempts
+
+    @property
+    def reconnect_stable(self) -> float:
+        return self._reconnect_stable
 
     @property
     def write_timeout(self) -> Optional[float]:
@@ -110,16 +118,23 @@ class BrokerEventBus(ManagedEventBus):
         self._stopping = True
         self._started = False
         reader_task, self._reader_task = self._reader_task, None
+        error: Optional[BaseException] = None
         if reader_task is not None:
             reader_task.cancel()
             try:
                 await reader_task
             except asyncio.CancelledError:
                 pass
+            except Exception as exc:
+                # Finish cleanup, then surface an unexpected reader failure
+                # instead of silently converting it into "stopped".
+                error = exc
         await self._stream.close()
         self._handlers.clear()
         self._clear_registrations()
         self._stopping = False
+        if error is not None:
+            raise error
 
     async def publish(self, message: EventMessage) -> None:
         """Send one event through the broker stream."""
@@ -184,38 +199,53 @@ class BrokerEventBus(ManagedEventBus):
         return len(self._handlers.get(topic, []))
 
     def _require_stream(self) -> MessageStream:
-        if not self._started:
-            raise StateError("BrokerEventBus is not started; call await start() first")
-        return self._stream
+        if self._started:
+            return self._stream
+        if self._reader_task is not None and not self._reader_task.done():
+            raise UnavailableError(
+                "BrokerEventBus connection is unavailable while reconnecting"
+            )
+        raise StateError("BrokerEventBus is not started; call await start() first")
 
     async def _run(self) -> None:
         """Read frames, reconnecting and resubscribing on transport loss."""
         attempt = 0
-        first_connection = True
+        # A fresh start with no registered handlers has nothing to replay.  If
+        # handlers survived an earlier run (start() again without stop()), the
+        # new connection must resubscribe them.
+        first_connection = not bool(self._handlers)
         while not self._stopping:
+            connected_at: Optional[float] = None
+            uptime = 0.0
             try:
                 await self._stream.open()
+                self._started = True
+                # Mark the connection usable before resubscribing so a
+                # concurrent unsubscribe() still reaches the wire.
+                connected_at = asyncio.get_running_loop().time()
                 if not first_connection:
                     await self._resubscribe()
                 first_connection = False
-                self._started = True
-                # Only real message traffic proves the connection is healthy;
-                # control acks (e.g. "subscribed") must not reset the budget,
-                # or a flapping broker would make reconnects unbounded.
-                delivered = await self._read_until_closed()
-                if delivered:
-                    attempt = 0
+                await self._read_until_closed()
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:
+            except (OSError, ValueError, EOFError, UnavailableError) as exc:
                 logger.warning("broker connection lost: %s", exc)
             finally:
+                if connected_at is not None:
+                    uptime = asyncio.get_running_loop().time() - connected_at
                 self._started = False
                 if not self._stopping:
                     try:
                         await self._stream.close()
                     except Exception:  # noqa: BLE001 - keep reconnect loop alive
                         logger.exception("broker stream close failed")
+
+            # Reset the budget only after a connection proved stable for a
+            # while.  A flapping broker that accepts, sends one frame (ack or
+            # event), and drops must keep consuming the budget.
+            if uptime >= self._reconnect_stable:
+                attempt = 0
 
             if self._stopping or self._reconnect_attempts <= 0:
                 break
@@ -243,25 +273,23 @@ class BrokerEventBus(ManagedEventBus):
         if self._handlers:
             await self._drain(label="resubscribe")
 
-    async def _read_until_closed(self) -> bool:
-        """Read and dispatch frames; return whether a message was delivered."""
-        delivered = False
+    async def _read_until_closed(self) -> None:
+        """Read and dispatch frames until the stream reports EOF."""
         while True:
             line = await self._stream.readline()
             if not line:
-                return delivered
+                return
             try:
                 data = json.loads(line.decode("utf-8").strip())
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
-            if data.get("type") != "message":
+            if not isinstance(data, dict) or data.get("type") != "message":
                 continue
             try:
                 message = EventMessage.from_dict(data["message"])
             except (KeyError, TypeError, ValueError) as exc:
                 logger.warning("dropping malformed broker event: %s", exc)
                 continue
-            delivered = True
             handlers = list(self._handlers.get(message.topic, []))
             for subscription in handlers:
                 try:

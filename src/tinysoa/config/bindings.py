@@ -155,7 +155,12 @@ class EventBusConfig:
             raise ValidationError(
                 f"EventBusConfig.options.{key} must be a finite number"
             )
-        result = float(value)
+        try:
+            result = float(value)
+        except (OverflowError, ValueError) as exc:
+            raise ValidationError(
+                f"EventBusConfig.options.{key} must be a finite number"
+            ) from exc
         if not math.isfinite(result):
             raise ValidationError(
                 f"EventBusConfig.options.{key} must be a finite number"

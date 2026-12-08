@@ -41,6 +41,9 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
             reconnect_max_delay=config.option_float(
                 "reconnect_max_delay_s", 5.0, minimum=0.0
             ),
+            reconnect_stable=config.option_float(
+                "reconnect_stable_s", 5.0, minimum=0.001
+            ),
             write_timeout=write_timeout,
         )
     if config.kind is EventBusKind.SOMEIP:

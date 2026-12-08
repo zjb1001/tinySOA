@@ -4,7 +4,7 @@ This is the file a developer reads to learn the wiring order:
 
 1. build the bus from ``Config.custom.eventbus`` via ``create_event_bus``;
 2. create the container, control-plane dispatcher and lifecycle manager;
-3. build interceptor/policy objects and the in-process invoker;
+3. bind service instances in a ``LocalServiceRegistry`` and build proxies;
 4. register EventBus publisher/subscriber facades;
 5. start declarative services in dependency order and stop them in reverse.
 """
@@ -30,15 +30,10 @@ from app.common.constants import (
     ORDER_CONFIRMED_TOPIC,
     ORDER_REJECTED_TOPIC,
     ORDER_TOPICS,
-    SERVICE_ID_INVENTORY,
-    SERVICE_ID_NOTIFICATION,
-    SERVICE_ID_ORDER,
-    SERVICE_ID_PAYMENT,
     SERVICE_NAMES,
 )
 from app.common.errors import TransientPaymentError
 from app.common.interceptors import InterceptorBundle, build_interceptors
-from app.common.invoker import LocalServiceInvoker
 from app.common.settings import (
     catalog_from_config,
     event_bus_config_from,
@@ -60,6 +55,7 @@ from tinysoa.runtime import (
     HealthMonitor,
     InternalEventDispatcher,
     LifecycleManager,
+    LocalServiceRegistry,
     ServiceProxy,
     ServiceProxyConfig,
 )
@@ -87,7 +83,6 @@ class AppRuntime:
         self.container = Container()
         self.bus_config = event_bus_config_from(config)
         self.bus: ManagedEventBus = create_event_bus(self.bus_config)
-        self.invoker = LocalServiceInvoker(self.container)
 
         self.inventory: Optional[InventoryService] = None
         self.payment: Optional[PaymentService] = None
@@ -104,6 +99,7 @@ class AppRuntime:
 
     def _init_run_state(self) -> None:
         """Create the per-run observability/control-plane objects."""
+        self.registry = LocalServiceRegistry()
         self.dispatcher = InternalEventDispatcher()
         self.lifecycle = LifecycleManager(
             self.container,
@@ -152,7 +148,7 @@ class AppRuntime:
             if self.config.runtime.enable_health_check:
                 self.health = await self.health_monitor.check_once()
             self._order_client = OrderClient(
-                self.invoker,
+                self.registry,
                 self._proxy_config(
                     max_attempts=1,
                     retry_on=(),
@@ -257,9 +253,9 @@ class AppRuntime:
         self.payment = PaymentService(payment_settings)
         self.notifications = NotificationService()
 
-        self.invoker.bind(SERVICE_ID_INVENTORY, self.inventory)
-        self.invoker.bind(SERVICE_ID_PAYMENT, self.payment)
-        self.invoker.bind(SERVICE_ID_NOTIFICATION, self.notifications)
+        self.registry.bind(InventoryService.service_descriptor(), self.inventory)
+        self.registry.bind(PaymentService.service_descriptor(), self.payment)
+        self.registry.bind(NotificationService.service_descriptor(), self.notifications)
 
         attempts = max(1, self.config.client.retries + 1)
         payment_timeout_ms = payment_settings.timeout_ms
@@ -273,14 +269,14 @@ class AppRuntime:
             payment_timeout_ms * attempts + 100,
         )
 
-        inventory_proxy = ServiceProxy(
+        inventory_proxy = ServiceProxy.for_local(
             InventoryService.service_descriptor(),
-            self.invoker,
+            self.registry,
             self._proxy_config(max_attempts=1, retry_on=()),
         )
-        payment_proxy = ServiceProxy(
+        payment_proxy = ServiceProxy.for_local(
             PaymentService.service_descriptor(),
-            self.invoker,
+            self.registry,
             self._proxy_config(
                 max_attempts=attempts,
                 # A charge is not idempotent: retry only the explicit transient
@@ -290,7 +286,7 @@ class AppRuntime:
             ),
         )
         self.orders = OrderService(inventory_proxy, payment_proxy, self.emit)
-        self.invoker.bind(SERVICE_ID_ORDER, self.orders)
+        self.registry.bind(OrderService.service_descriptor(), self.orders)
 
         # Register every descriptor before starting anything so the lifecycle
         # manager can see the full dependency graph and publish

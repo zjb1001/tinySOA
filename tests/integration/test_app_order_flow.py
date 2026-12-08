@@ -1,11 +1,9 @@
 """End-to-end tests for the ``app/`` TinyMart application case.
 
-The app's ``@Service`` classes are decorated at import time, and the declarative
-metadata owns a class-global ``asyncio.Lock``.  All async tests in this module
-therefore share one module-scoped event loop
-(``pytest.mark.asyncio(loop_scope="module")``); do not run this file under
-``pytest-xdist`` with process isolation disabled.  Every test injects fresh
-service instances and stops the runtime in ``finally``.
+Declarative lifecycle locks are per-running-loop, so the tests use the default
+function-scoped event loop.  Every test injects fresh service instances and
+stops the runtime in ``finally``.  Declarative descriptors remain class-global:
+do not run multiple cases concurrently in one process.
 """
 
 from __future__ import annotations
@@ -50,7 +48,6 @@ from tinysoa.runtime import (
 
 APP_CONFIG = Path(__file__).resolve().parents[2] / "app" / "config" / "app.json"
 pytestmark = pytest.mark.integration
-MODULE_LOOP = pytest.mark.asyncio(loop_scope="module")
 
 
 def load_config(
@@ -90,7 +87,6 @@ def metric_value(summary: Mapping[str, Any], name: str, **labels: str) -> float:
 # ---------------------------------------------------------------------------
 
 
-@MODULE_LOOP
 async def test_confirmed_order_flow_updates_all_views() -> None:
     async with running_runtime(load_config()) as runtime:
         first = await runtime.order_client.place_order("order-001", "SKU-COFFEE", 2)
@@ -123,7 +119,6 @@ async def test_confirmed_order_flow_updates_all_views() -> None:
         assert len(running) == 4
 
 
-@MODULE_LOOP
 async def test_transient_payment_failures_are_retried() -> None:
     config = load_config(
         {
@@ -157,7 +152,6 @@ async def test_transient_payment_failures_are_retried() -> None:
         )
 
 
-@MODULE_LOOP
 async def test_out_of_stock_is_a_result_not_an_exception() -> None:
     config = load_config(
         {"custom": {"catalog": {"SKU-TEA": {"price_cents": 899, "stock": 1}}}}
@@ -176,7 +170,6 @@ async def test_out_of_stock_is_a_result_not_an_exception() -> None:
         assert runtime.notifications.notifications[0]["topic"] == ORDER_REJECTED_TOPIC
 
 
-@MODULE_LOOP
 async def test_duplicate_order_id_does_not_decrement_stock_twice() -> None:
     async with running_runtime(load_config()) as runtime:
         first = await runtime.order_client.place_order("order-001", "SKU-COFFEE", 1)
@@ -193,7 +186,6 @@ async def test_duplicate_order_id_does_not_decrement_stock_twice() -> None:
         assert len(runtime.notifications.notifications) == 2
 
 
-@MODULE_LOOP
 async def test_payment_rejection_compensates_inventory() -> None:
     config = load_config(
         {"custom": {"catalog": {"SKU-FREE": {"price_cents": 0, "stock": 1}}}}
@@ -211,7 +203,6 @@ async def test_payment_rejection_compensates_inventory() -> None:
         assert runtime.payment.charges == []
 
 
-@MODULE_LOOP
 async def test_payment_exhaustion_compensates_inventory() -> None:
     config = load_config(
         {
@@ -242,7 +233,6 @@ async def test_payment_exhaustion_compensates_inventory() -> None:
         )
 
 
-@MODULE_LOOP
 async def test_payment_timeout_rejects_and_restores_stock() -> None:
     # No explicit payment.timeout_ms: the runtime derives an inner timeout
     # smaller than the outer order budget, so the inner timeout fires first.
@@ -268,7 +258,6 @@ async def test_payment_timeout_rejects_and_restores_stock() -> None:
     assert elapsed < 2.0
 
 
-@MODULE_LOOP
 async def test_outer_cancellation_still_releases_inventory() -> None:
     config = load_config(
         {
@@ -291,7 +280,6 @@ async def test_outer_cancellation_still_releases_inventory() -> None:
         assert runtime.payment.attempts == 1
 
 
-@MODULE_LOOP
 async def test_infrastructure_failure_is_not_reported_as_business_rejection() -> None:
     async with running_runtime(load_config()) as runtime:
         assert runtime.payment is not None
@@ -314,7 +302,6 @@ async def test_infrastructure_failure_is_not_reported_as_business_rejection() ->
 # ---------------------------------------------------------------------------
 
 
-@MODULE_LOOP
 async def test_required_dependency_must_be_running() -> None:
     @declare_service(service_id=0x9001)
     class Dependency:
@@ -342,7 +329,6 @@ async def test_required_dependency_must_be_running() -> None:
     await Dependency.stop(lifecycle=manager)
 
 
-@MODULE_LOOP
 async def test_control_plane_publishes_start_and_stop_order() -> None:
     runtime = AppRuntime(load_config())
     await runtime.start()
@@ -375,7 +361,6 @@ async def test_control_plane_publishes_start_and_stop_order() -> None:
         assert service_cls.service_descriptor().status is ServiceStatus.STOPPED
 
 
-@MODULE_LOOP
 async def test_runtime_can_restart_after_stop() -> None:
     runtime = AppRuntime(load_config())
     await runtime.start()
@@ -406,7 +391,6 @@ async def test_runtime_can_restart_after_stop() -> None:
         assert service_cls.service_descriptor().status is ServiceStatus.STOPPED
 
 
-@MODULE_LOOP
 async def test_cancelled_stop_can_be_retried() -> None:
     runtime = AppRuntime(load_config())
     await runtime.start()
@@ -472,7 +456,6 @@ def test_eventbus_kind_follows_nested_config_override() -> None:
     assert isinstance(create_event_bus(bus_config), TCPEventBus)
 
 
-@MODULE_LOOP
 async def test_interceptor_selection_follows_config() -> None:
     config = load_config(
         {

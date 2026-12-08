@@ -1,8 +1,8 @@
 """Client-side facade for the order service.
 
 The client owns a :class:`~tinysoa.runtime.ServiceProxy`, so retry/timeout/
-circuit-breaker/interceptor composition lives in one place.  It takes an already
-built invoker and proxy config instead of constructing transport itself.
+circuit-breaker/interceptor composition lives in one place.  It takes the local
+service registry and proxy config instead of constructing transport itself.
 """
 
 from __future__ import annotations
@@ -10,16 +10,23 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from app.services.orders import OrderService
-from tinysoa.api.service_api import ServiceInvoker
 from tinysoa.core.errors import ValidationError
-from tinysoa.runtime import ServiceProxy, ServiceProxyConfig
+from tinysoa.runtime import (
+    LocalServiceRegistry,
+    ServiceProxy,
+    ServiceProxyConfig,
+)
 
 
 class OrderClient:
     """Typed-enough wrapper around the order service proxy."""
 
-    def __init__(self, invoker: ServiceInvoker, config: ServiceProxyConfig) -> None:
-        self._proxy = ServiceProxy(OrderService.service_descriptor(), invoker, config)
+    def __init__(
+        self, registry: LocalServiceRegistry, config: ServiceProxyConfig
+    ) -> None:
+        self._proxy = ServiceProxy.for_local(
+            OrderService.service_descriptor(), registry, config
+        )
 
     @property
     def proxy(self) -> ServiceProxy:

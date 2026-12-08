@@ -264,7 +264,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 9 | CircuitBreaker 在 retry 循环内层，且跨订单累积 | `src/tinysoa/runtime/proxy.py` + `policies/circuit_breaker.py` | 业务拒绝返回 dict；阈值 `max(10, max_attempts+1)`；连续失败多单后按设计打开 |
 | 10 | 声明式描述符仍是类级全局，`instance` 在 stop 后保留 | `src/tinysoa/declarative.py` 的类级 metadata | 框架已提供 loop-safe 锁 + `reset()`；app 每次注入新实例，测试不再固定 module loop |
 | 11 | Metrics 只有收集器；trace 不跨本地 proxy 传播 | `src/tinysoa/obs/metrics.py`、`obs/tracing.py` | summary 手工汇总；每个 proxy 一个 trace |
-| 12 | `make ci` 只 lint `src tests examples` | `scripts/ci.sh` | app 用 `style_gate.sh --paths app` 单独检查 |
+| 12 | `make ci` 只 lint `src tests examples` | `scripts/ci.sh` | app 用 `make -C app lint`（ruff + black）单独检查 |
 | 13 | 设计文档示例与实现漂移 | `design/08-best-practices.md` 的 `@rpc(idempotent=True)`、`ServiceProxy(config).connect()`、`publish_ready()` | 本 README 与代码按当前 API 写 |
 | 14 | `TCPMessageStream.open()` 没有连接超时 | `src/tinysoa/eventbus/tcp.py` 直接 `asyncio.open_connection` | app 对 TCP `bus.start()` 包 2s `wait_for`，失败给出明确提示 |
 | 15 | 超时取消不会被 `MetricsInterceptor` 计为 error | `ServiceProxy` 的 terminal 只捕获 `Exception`；`wait_for` 取消走 `CancelledError` | app 在 timeout 用例中断言业务结果与补偿；README 明确说明该计数限制 |
@@ -282,7 +282,7 @@ bash .claude/scripts/test_gate.sh --integration
   短路后续调用（`reason=circuit_open`）。
 - 声明式描述符仍是类级全局，不能并发跑同一进程内的多个案例实例；锁已 loop-safe，
   测试可使用默认 function 级事件循环。
-- `app/` 不在 `make ci` 的 lint 范围内，需单独跑 `make -C app lint`。
+- `app/` 不在 `make ci` 的 lint 范围内，需单独跑 `make -C app lint`（ruff + black）。
 
 ## 进一步阅读
 

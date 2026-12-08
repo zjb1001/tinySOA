@@ -6,7 +6,7 @@
 #   make run ARGS="--orders 5 --payment-failures 2"
 #   make dry-run      = 只校验配置并打印计划（JSON）
 #   make test         = 跑该案例的 integration 测试
-#   make lint         = 对 app/ 与测试跑 style_gate
+#   make lint         = 对 app/ 与测试跑 ruff + black
 #   make clean        = 清理 __pycache__
 
 .DEFAULT_GOAL := help
@@ -31,7 +31,7 @@ help: ## 显示帮助
 	@echo "  make dry-run             只校验配置并打印 JSON 计划"
 	@echo "  make test                跑 tests/integration/test_app_order_flow.py"
 	@echo "  make validate            lint + test + 跑一次（本地验收基线）"
-	@echo "  make lint                style_gate（app + 该测试文件）"
+	@echo "  make lint                ruff + black（app + 该测试文件）"
 	@echo "  make format              ruff --fix + black"
 	@echo "  make clean               清理 __pycache__"
 	@echo ""
@@ -68,9 +68,11 @@ validate: lint test ## 本地验收：风格 + 测试 + 一次运行
 	@cd $(REPO_ROOT) && PYTHONPATH=$(PYTHONPATH) \
 	  $(PYTHON) -m app.main --orders 2 --log-level ERROR
 
-lint: ## 风格门
-	@cd $(REPO_ROOT) && bash .claude/scripts/style_gate.sh \
-	  --paths app --paths tests/integration/test_app_order_flow.py
+lint: ## ruff + black（app/ 与本案例测试）
+	@cd $(REPO_ROOT) && $(PYTHON) -m ruff check \
+	  app tests/integration/test_app_order_flow.py
+	@cd $(REPO_ROOT) && $(PYTHON) -m black --check --diff \
+	  app tests/integration/test_app_order_flow.py
 
 format: ## ruff --fix + black（仅 app/ 与本案例测试）
 	@cd $(REPO_ROOT) && $(PYTHON) -m ruff check --fix \

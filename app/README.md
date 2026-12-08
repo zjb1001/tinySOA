@@ -64,7 +64,7 @@ audit         : 12 line(s)
 | 路径 | 作用 | 用到的框架能力 |
 |---|---|---|
 | `main.py` | CLI、场景执行、汇总输出 | `ConfigLoader`、`asyncio.run` |
-| `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`LocalServiceRegistry`、`ServiceProxy.for_local` |
+| `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`start_services`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`LocalServiceRegistry`、`ServiceProxy.for_local` |
 | `common/interceptors.py` | 自定义 `AuditInterceptor` + 按配置建链 | `Interceptor`、`MetricsInterceptor`、`TracingInterceptor`、`LoggingInterceptor` |
 | `common/settings.py` | 类型化 `Config.custom`、总线工厂参数 | `EventBusConfig`、`TopicBinding` |
 | `services/inventory.py` | 库存预留/释放，业务拒绝返回结果 | `@Service`、`@rpc` |
@@ -78,12 +78,12 @@ audit         : 12 line(s)
 规模（含 docstring 与注释）：
 
 ```text
-app/ Python 代码       15 个文件 / 1590 行
+app/ Python 代码       15 个文件 / 1589 行
   ├─ 业务服务 4 个     457 行
-  ├─ 运行时组合        412 行
+  ├─ 运行时组合        411 行
   ├─ CLI + 配置/工具   约 721 行
   └─ 进程内 invoker    0 行（已改用框架 LocalServiceInvoker）
-案例测试               551 行
+案例测试               534 行
 ```
 
 ## 代码地图：五步走
@@ -112,8 +112,7 @@ class InventoryService:
 2. 建 `Container`、`InternalEventDispatcher`、`LifecycleManager(strict_dependencies=True)`；
 3. 建服务实例、`LocalServiceRegistry`、两个 `ServiceProxy.for_local`；
 4. 注册 `bus.publisher()` / `bus.subscriber()` 门面；
-5. 按 `inventory → payment → notification → order` 调用
-   `ServiceClass.start(instance=..., lifecycle=...)`；
+5. 用 `start_services(...)` 按依赖顺序启动 `inventory / payment / notification / order`；
 6. `HealthMonitor.check_once()` 采集健康事实。
 
 `stop()` 逆序调用 `ServiceClass.stop(lifecycle=...)`，再注销门面、停 bus。
@@ -237,14 +236,14 @@ bash .claude/scripts/test_gate.sh --integration
 | 维度 | 分数 | 易用点 | 摩擦点 |
 |---|---:|---|---|
 | 服务定义 | 5/5 | `@Service` / `@rpc` 业务类零继承、零传输 import | 设计文档里的 `idempotent=True` 尚未实现 |
-| 生命周期 | 4/5 | 依赖门禁、控制面 READY/STOPPED 事件完整 | `astart_all()` 不跑声明式 `on_start`，只能逐类 `start()` |
+| 生命周期 | 4/5 | 依赖门禁、控制面 READY/STOPPED 事件完整；批量 `start_services` 已用 | `astart_all()` 仍不跑声明式 hooks；实例复用语义待补 |
 | 通信 | 5/5 | `publisher/subscriber` 门面清晰；换传输只改配置 | `@Service(events=...)` 与 bus topic 是两套命名空间 |
 | 弹性 | 4/5 | 一个 `ServiceProxyConfig` 组合 retry/timeout/breaker/interceptor | RetryError 包住原始异常；breaker 在 retry 内层且跨订单累积 |
 | 配置 | 3/5 | 文件/环境/override 优先级直观 | schema 无 `eventbus` 段；嵌套 custom 不能被环境变量覆盖 |
 | 观测 | 3/5 | metrics/tracing 拦截器开箱即用 | 无 exporter；trace 不跨本地 proxy 自动传播 |
 | 测试友好 | 3/5 | `ServiceProxy` + 拦截器可直接测；本地 invoker 已内置 | 声明式描述符仍是类级全局 |
 | 文档一致性 | 2/5 | design/ 提供目标形态 | 多处示例 API 与当前实现不一致 |
-| **总体** | **3.6/5** | 业务代码约 460 行 | 胶水/适配约 410 行（runtime）；其余为 CLI/配置/工具 |
+| **总体** | **3.7/5** | 业务代码约 460 行 | 胶水/适配约 410 行（runtime）；其余为 CLI/配置/工具 |
 
 **框架改动需求：0。** app 只使用公共 API；本地执行等框架能力由框架分支提供，
 本期没有在 app 侧修改 `src/tinysoa/`。
@@ -254,7 +253,7 @@ bash .claude/scripts/test_gate.sh --integration
 | # | 发现 | 证据 | 本案例的绕法 |
 |---|---|---|---|
 | 1 | ~~没有生产级进程内 `ServiceInvoker`~~ ✅ 已解决 | `src/tinysoa/runtime/local_invoker.py`；`ServiceProxy.for_local` | v0.2.0 删除 `app/common/invoker.py`，胶水减少 106 行 |
-| 2 | `astart_all()` / `astop_all()` 不触发声明式 `on_start` / `on_stop` | `src/tinysoa/runtime/lifecycle.py:261-273` 只调用 `astart_service` | runtime 显式逐个 `ServiceClass.start/stop` |
+| 2 | `astart_all()` / `astop_all()` 不触发声明式 hooks | `src/tinysoa/runtime/lifecycle.py:261-273` 只调用 `astart_service` | 已改用框架 `start_services/stop_services`（依赖序 + hooks + 回滚）；`astart_all` 保持旧语义 |
 | 3 | `@Service(events=...)` 与 EventBus topic 无映射 | `src/tinysoa/declarative.py` 只把 `Event` 放进描述符 | 应用自建 `ORDER_*_TOPIC` 常量 |
 | 4 | `Config` schema 无 `eventbus` 段 | `src/tinysoa/config/schema.py` 的 `Config` 字段 | 放 `custom.eventbus`，在 [common/settings.py](common/settings.py) 校验 |
 | 5 | 环境变量只能覆盖扁平 `custom.<key>` | `src/tinysoa/config/loader.py:101-102` 按 `_` 切分 section/field | 应用**不**用扁平键覆盖嵌套配置（否则 env 会反向覆盖 CLI）；改用 JSON/CLI override |

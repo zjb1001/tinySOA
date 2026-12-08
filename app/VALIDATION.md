@@ -12,17 +12,18 @@
 | `app-case-v0.1.0` | `c67e441` | `ce481a1` | 19 | 457 / 522 | 16 条（见 `app/README.md`） |
 | `app-case-v0.1.1` | `d42af4d` | `ce481a1` | 19 | 457 / 522 | 仅增加验证管理文档与 `validate` target |
 | `app-case-v0.2.0` | `60369f4` | `969b454` | 19 | 457 / 412 | 15 条（本地 invoker 已解决） |
-| `app-case-v0.2.1` | 本提交 | `969b454` | 19 | 457 / 412 | `make validate` 在干净树上直接跑 ruff/black，可复现 |
+| `app-case-v0.2.1` | `7eb9910` | `969b454` | 19 | 457 / 412 | `make validate` 在干净树上直接跑 ruff/black，可复现 |
+| `app-case-v0.3.0` | 本提交 | `fe22ce3` | 19 | 457 / 411 | 14 条（批量启停已用框架 helper） |
 
 规模口径（含 docstring/注释）：
 
 ```text
-app/ Python 代码       15 个文件 / 1590 行
+app/ Python 代码       15 个文件 / 1589 行
   ├─ 业务服务 4 个     457 行
-  ├─ 运行时组合        412 行
+  ├─ 运行时组合        411 行
   ├─ CLI + 配置/工具   约 721 行
   └─ 进程内 invoker    0 行（已改用框架 LocalServiceInvoker）
-案例测试               551 行
+案例测试               534 行
 ```
 
 ## 2. 验证层级
@@ -74,8 +75,9 @@ L3 的真实 transport 仍建议手工/nightly 运行。
 | 目标 tag | 触发条件 | 预期变化 |
 |---|---|---|
 | `app-case-v0.2.0` | 已完成：local execution 进入 main | 删除 `app/common/invoker.py`，改用 `ServiceProxy.for_local`；胶水 522 → 412（−110） |
-| `app-case-v0.3.0` | 声明式生命周期作用域 / 失败模型落地 | 去掉对应绕法；更新 DX 评分与 gap 表 |
-| `app-case-v1.0.0` | 15 条缺口大部分关闭 | 业务代码占比明显上升，胶水/绕法降到可接受范围 |
+| `app-case-v0.3.0` | 已完成：批量启停进入 main | 用 `start_services` 替换手写启动循环；胶水 412 → 411；验证依赖序 + hooks |
+| `app-case-v0.4.0` | 失败/取消/幂等模型落地 | 去掉错误分类/重试绕法；更新 DX 评分与 gap 表 |
+| `app-case-v1.0.0` | 14 条缺口大部分关闭 | 业务代码占比明显上升，胶水/绕法降到可接受范围 |
 
 ## 7. 与设计/进度文档的关系
 
@@ -83,5 +85,6 @@ L3 的真实 transport 仍建议手工/nightly 运行。
 - 开发者体验评分：`app/README.md` 的 DX 评分卡与 15 条开放摩擦点；
 - 设计目标仍以 `design/03`–`design/07` 为准，app 不新增实现级设计文档。
 
+> v0.3.0 用框架 `start_services` 替换手写启动循环，验证依赖序 + hooks；
 > v0.2.0 用框架 `LocalServiceInvoker` 替换 app 自写 invoker，验证本地执行路径；
 > v0.1.1 仅新增 `VALIDATION.md` 与 `make validate`。

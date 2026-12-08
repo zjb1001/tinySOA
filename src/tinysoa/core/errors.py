@@ -20,3 +20,24 @@ class DuplicateError(TinySOAError):
 
 class DependencyError(TinySOAError):
     """Raised when service dependencies are invalid or unsatisfied."""
+
+
+class UnavailableError(TinySOAError):
+    """Raised when a service or transport is not available."""
+
+
+class DecodeError(TinySOAError):
+    """Raised when request/response encoding or decoding fails."""
+
+
+class RemoteError(TinySOAError):
+    """Raised when a remote service reports a failure."""
+
+
+class BusinessError(TinySOAError):
+    """Marker for expected business rejections.
+
+    Framework policies must not retry it or count it as an infrastructure
+    failure.  Applications may raise it instead of returning a rejection dict,
+    but should not mix both styles for the same outcome.
+    """

@@ -18,7 +18,8 @@
   `@rpc(idempotent=...)`；`RetryPolicy` 不重试业务错误、不可重试异常原样抛出，
   `RetryError` 仅用于可重试耗尽；`CircuitBreaker` 不计业务错误。取消/补偿契约仍待做。
 - **拦截器注册表（2026-12）**：新增 `runtime.interceptor_registry`，内置
-  `auth` / `logging` / `metrics` / `tracing` 四个已实现类型；SPI 只保留 ABC/链路，
+  `auth` / `logging` / `metrics` / `rate_limit` / `tracing` 五个已实现类型；
+  SPI 只保留 ABC/链路，
   内置实现移到 `obs/interceptors`，避免 SPI 反向依赖 obs；`Interceptor` ABC 与
   `ServiceProxy` 未改。Phase 3 的 8 个内置目标仍待补齐其余类型。
 - **EventBus 配置段（2026-12）**：`Config` 新增 `eventbus`（kind/options/bindings）；
@@ -180,8 +181,9 @@
 | `MetricsInterceptor` | ✅ | — | — |
 | `AuthInterceptor` | ✅ | — | — |
 | `TracingInterceptor` | ✅（`obs/interceptors` 统一导出） | 非分布式（进程内） | Phase 3: TraceContext 注入 |
-| `InterceptorRegistry` | ✅ `runtime.interceptor_registry`：`register/resolve/names/build`，内置 4 个类型 | 其余 4 个内置（RateLimit/Retry/CB/Validation）未实现 | Phase 3: 补齐 8 个内置 |
-| RateLimit/Retry/CB/Validation/Caching | ❌ | 独立策略模块存在但未实现为 Interceptor | Phase 3: 统一为 Interceptor 接口 |
+| `InterceptorRegistry` | ✅ `runtime.interceptor_registry`：`register/resolve/names/build`，内置 5 个类型 | 其余 3 个内置（Retry/CB/Validation）未实现 | Phase 3: 补齐 8 个内置 |
+| RateLimit | ✅ `RateLimitInterceptor`：令牌桶，`rate`/`burst`/`per_method`，拒绝为 `RateLimitExceededError`（BusinessError） | Retry 重入 chain 时按 attempt 消耗令牌 | 后续可做令牌租约去重 |
+| Retry/CB/Validation/Caching | ❌ | 独立策略模块存在但未实现为 Interceptor | Phase 3: 统一为 Interceptor 接口 |
 | `Plugin` / `PluginManager` | ✅ | entry_points 自动发现缺失 | Phase 4 |
 
 ### 2.5 API (api/)
@@ -285,7 +287,7 @@ Phase 2 (v0.2 — 收敛目标)
 Phase 3 (v0.3 — 生产级)
   ✅ HealthMonitor → 健康事实发布 (2026-12)
   → 三方法 Interceptor 接口 (before/after/on_error)
-  🟡 InterceptorRegistry + 4/8 内置拦截器已落地；其余内置待做
+  🟡 InterceptorRegistry + 5/8 内置拦截器已落地；其余内置待做
   → TraceContextHeader 注入 (26B Payload)
   → Prometheus / Jaeger 外部导出
   → ConfigVersion + CanaryConfigDeployment
@@ -313,7 +315,7 @@ Phase 4 (v1.0 — 生态)
 | [02-core-components](02-core-components.md) | ServiceRegistry、ConnectionManager、SD、ServiceProxy、LoadBalancer 设计 | 仅 EventBus 完全实现；ServiceProxy/LB/SD 为 Phase 2 |
 | [03-api-design](03-api-design.md) | @Service 声明式 API、eventgroup、ServiceProxy 接口 | `@Service` / `@rpc` / `eventgroup` / `start(bind=...)` 与 ServiceProxy 已实现；`@rpc` 仍为单 payload 契约 (见 ADR-004) |
 | [04-lifecycle](04-lifecycle.md) | FSM (含 DEGRADED)、InternalEventBus 驱动、DependencyResolver | 基础 FSM + DependencyResolver 已实现；InternalEventBus 缺失 |
-| [05-interceptors-plugins](05-interceptors-plugins.md) | 三方法接口、8 个内置拦截器、执行流程图 | 中间件接口先行 (见 ADR-002); 注册表 + 4/8 拦截器实现 |
+| [05-interceptors-plugins](05-interceptors-plugins.md) | 三方法接口、8 个内置拦截器、执行流程图 | 中间件接口先行 (见 ADR-002); 注册表 + 5/8 拦截器实现 |
 | [06-configuration](06-configuration.md) | 配置结构、版本管理、灰度部署、原子性边界 | ConfigLoader 实现基础加载；版本/灰度未实现 |
 | [07-monitoring-tracing](07-monitoring-tracing.md) | TraceContextHeader、SLO 拓扑分类、Prometheus 告警 | 进程内指标+追踪；分布式追踪缺失 |
 | [08-best-practices](08-best-practices.md) | 项目结构、开发流程、代码示例 | 示例 API (@Service/@rpc/Proxy) 为设计目标而非当前可用 |

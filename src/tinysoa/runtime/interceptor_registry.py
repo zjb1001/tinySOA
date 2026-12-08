@@ -25,6 +25,7 @@ from tinysoa.obs.interceptors import (
     AuthInterceptor,
     LoggingInterceptor,
     MetricsInterceptor,
+    RateLimitInterceptor,
     TracingInterceptor,
 )
 from tinysoa.spi.interceptor import Interceptor
@@ -86,6 +87,22 @@ def _auth_factory(
             "(or 'token') option"
         )
     return AuthInterceptor(required_token=token, priority=_priority(options, 5))
+
+
+def _rate_limit_factory(
+    options: Mapping[str, Any], resources: InterceptorResources
+) -> Interceptor:
+    rate = options.get("rate")
+    if rate is None:
+        raise ValidationError(
+            "rate_limit interceptor requires a 'rate' option (tokens per second)"
+        )
+    return RateLimitInterceptor(
+        rate=rate,
+        burst=options.get("burst"),
+        per_method=options.get("per_method", True),
+        priority=_priority(options, 6),
+    )
 
 
 class InterceptorRegistry:
@@ -159,6 +176,7 @@ default_registry = InterceptorRegistry()
 default_registry.register("auth", _auth_factory)
 default_registry.register("logging", _logging_factory)
 default_registry.register("metrics", _metrics_factory)
+default_registry.register("rate_limit", _rate_limit_factory)
 default_registry.register("tracing", _tracing_factory)
 
 

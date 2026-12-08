@@ -73,6 +73,16 @@ def test_auth_is_now_a_framework_builtin() -> None:
     assert bundle.interceptors[0].priority == 5
 
 
+def test_rate_limit_is_a_framework_builtin() -> None:
+    config = _config([{"type": "rate_limit", "rate": 10}])
+
+    bundle = build_interceptors(config, MetricsCollector())
+
+    assert len(bundle.interceptors) == 1
+    assert type(bundle.interceptors[0]).__name__ == "RateLimitInterceptor"
+    assert bundle.interceptors[0].priority == 6
+
+
 def test_unknown_type_reports_known_names() -> None:
     config = _config([{"type": "nope"}])
 
@@ -80,7 +90,7 @@ def test_unknown_type_reports_known_names() -> None:
         build_interceptors(config, MetricsCollector())
 
     message = str(info.value)
-    for name in ("auth", "logging", "metrics", "tracing"):
+    for name in ("auth", "logging", "metrics", "rate_limit", "tracing"):
         assert name in message
 
 

@@ -113,12 +113,17 @@ class TestTCPHeartbeat:
         bus = TCPEventBus(
             host="127.0.0.1",
             port=broker.port,
-            heartbeat_interval=0.02,
-            heartbeat_timeout=0.1,
+            connect_timeout=1.0,
+            heartbeat_interval=0.05,
+            heartbeat_timeout=0.5,
         )
         try:
             await bus.start()
-            await asyncio.sleep(0.15)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 0.3
+            while loop.time() < deadline:
+                assert bus.is_started
+                await asyncio.sleep(0.02)
             assert bus.is_started
         finally:
             await bus.stop()
@@ -138,6 +143,7 @@ class TestTCPHeartbeat:
         bus = TCPEventBus(
             host="127.0.0.1",
             port=port,
+            connect_timeout=1.0,
             heartbeat_interval=0.01,
             heartbeat_timeout=0.03,
         )

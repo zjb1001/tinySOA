@@ -77,6 +77,11 @@ class BrokerEventBus(ManagedEventBus):
                 raise ValidationError("heartbeat_interval must be a positive number")
             if heartbeat_timeout is None:
                 heartbeat_timeout = heartbeat_interval * 3.0
+                if not _is_finite_number(heartbeat_timeout):
+                    raise ValidationError(
+                        "heartbeat_timeout derived from heartbeat_interval "
+                        "must be finite"
+                    )
             elif (
                 not _is_finite_number(heartbeat_timeout)
                 or heartbeat_timeout <= heartbeat_interval
@@ -102,6 +107,7 @@ class BrokerEventBus(ManagedEventBus):
         self._handlers: Dict[str, List[Subscription]] = {}
         self._started = False
         self._stopping = False
+        self._inbound_seen = False
 
     @property
     def is_started(self) -> bool:
@@ -259,6 +265,7 @@ class BrokerEventBus(ManagedEventBus):
                 if not first_connection:
                     await self._resubscribe()
                 first_connection = False
+                self._inbound_seen = False
                 await self._read_until_closed()
             except asyncio.CancelledError:
                 raise
@@ -276,8 +283,12 @@ class BrokerEventBus(ManagedEventBus):
 
             # Reset the budget only after a connection proved stable for a
             # while.  A flapping broker that accepts, sends one frame (ack or
-            # event), and drops must keep consuming the budget.
-            if uptime >= self._reconnect_stable:
+            # event), and drops must keep consuming the budget.  With heartbeat
+            # enabled, uptime alone is not proof: a silent half-open link looks
+            # stable until the timeout fires, so require inbound traffic too.
+            if uptime >= self._reconnect_stable and (
+                self._heartbeat_interval is None or self._inbound_seen
+            ):
                 attempt = 0
 
             if self._stopping or self._reconnect_attempts <= 0:
@@ -328,12 +339,18 @@ class BrokerEventBus(ManagedEventBus):
                 except asyncio.TimeoutError:
                     # No inbound traffic for one interval: ask the broker to
                     # prove the connection is still alive.
-                    self._stream.write(
-                        json.dumps({"action": "ping"}).encode("utf-8") + b"\n"
-                    )
+                    try:
+                        self._stream.write(
+                            json.dumps({"action": "ping"}).encode("utf-8") + b"\n"
+                        )
+                    except StateError as exc:
+                        raise UnavailableError(
+                            "broker stream closed while sending heartbeat"
+                        ) from exc
                     continue
             if not line:
                 return
+            self._inbound_seen = True
             last_inbound = loop.time()
             try:
                 data = json.loads(line.decode("utf-8").strip())
@@ -356,3 +373,6 @@ class BrokerEventBus(ManagedEventBus):
                     logger.exception(
                         "broker event handler failed for topic %s", message.topic
                     )
+            # Handler time is not link idleness: restart the idle clock now so a
+            # slow handler cannot make a healthy connection look dead.
+            last_inbound = loop.time()

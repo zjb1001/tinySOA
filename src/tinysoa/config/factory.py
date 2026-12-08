@@ -47,14 +47,14 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
             ),
             write_timeout=write_timeout,
             heartbeat_interval=(
-                None
-                if config.options.get("heartbeat_interval_s") is None
-                else config.option_float("heartbeat_interval_s", 10.0, minimum=0.001)
+                config.option_float("heartbeat_interval_s", 10.0, minimum=0.001)
+                if "heartbeat_interval_s" in config.options
+                else None
             ),
             heartbeat_timeout=(
-                None
-                if config.options.get("heartbeat_timeout_s") is None
-                else config.option_float("heartbeat_timeout_s", 30.0, minimum=0.002)
+                config.option_float("heartbeat_timeout_s", 30.0, minimum=0.001)
+                if "heartbeat_timeout_s" in config.options
+                else None
             ),
         )
     if config.kind is EventBusKind.SOMEIP:

@@ -160,7 +160,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout | 无 heartbeat/有界发送队列；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout、heartbeat | 无有界发送队列；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)

@@ -118,6 +118,9 @@ tinySOA 提供三种事件总线，**换协议栈只需换一个实现**，上�
 | `BrokerEventBus`（`TCPEventBus` = + `TCPMessageStream`） + `TCPEventBusBroker` | `BROKER` | 多进程、跨机器（中心 broker） | 无 |
 | `SomeIPEventBus` | `PEER` | 车载/嵌入式 SOME/IP 协议（SD 发现，无中心） | pysomeip（`third_party/`） |
 
+TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_backoff_s`、
+`reconnect_max_delay_s`、`write_timeout_s`；超时/背压抛 `UnavailableError`。
+
 以最简的 `InMemoryEventBus` 为例：
 
 ```python

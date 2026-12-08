@@ -300,6 +300,10 @@ class TCPEventBus(BrokerEventBus):
         host: str = "127.0.0.1",
         port: int = 8765,
         connect_timeout: Optional[float] = None,
+        reconnect_attempts: int = 0,
+        reconnect_backoff: float = 0.1,
+        reconnect_max_delay: float = 5.0,
+        write_timeout: Optional[float] = None,
     ):
         self.host = host
         self.port = port
@@ -307,6 +311,10 @@ class TCPEventBus(BrokerEventBus):
         super().__init__(
             TCPMessageStream(host, port, connect_timeout=connect_timeout),
             name=f"tcp-{host}:{port}",
+            reconnect_attempts=reconnect_attempts,
+            reconnect_backoff=reconnect_backoff,
+            reconnect_max_delay=reconnect_max_delay,
+            write_timeout=write_timeout,
         )
 
 

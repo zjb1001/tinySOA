@@ -6,36 +6,24 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from tinysoa.obs.interceptors import (
-        AuthInterceptor,
-        LoggingInterceptor,
-        MetricsInterceptor,
-    )
-
     from .interceptor import Interceptor, InterceptorChain, InvocationContext, Invoker
     from .plugin import Plugin, PluginLifecycle, PluginManager
 
 __all__ = [
-    "AuthInterceptor",
     "Interceptor",
     "InterceptorChain",
     "InvocationContext",
     "Invoker",
-    "LoggingInterceptor",
-    "MetricsInterceptor",
     "Plugin",
     "PluginLifecycle",
     "PluginManager",
 ]
 
 _LAZY_IMPORTS = {
-    "AuthInterceptor": ("tinysoa.obs.interceptors", "AuthInterceptor"),
     "Interceptor": (".interceptor", "Interceptor"),
     "InterceptorChain": (".interceptor", "InterceptorChain"),
     "InvocationContext": (".interceptor", "InvocationContext"),
     "Invoker": (".interceptor", "Invoker"),
-    "LoggingInterceptor": ("tinysoa.obs.interceptors", "LoggingInterceptor"),
-    "MetricsInterceptor": ("tinysoa.obs.interceptors", "MetricsInterceptor"),
     "Plugin": (".plugin", "Plugin"),
     "PluginLifecycle": (".plugin", "PluginLifecycle"),
     "PluginManager": (".plugin", "PluginManager"),

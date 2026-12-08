@@ -46,16 +46,6 @@ def test_default_registry_names() -> None:
     assert default_registry.names() == ("auth", "logging", "metrics", "tracing")
 
 
-def test_spi_facade_keeps_builtin_aliases() -> None:
-    from tinysoa.spi import AuthInterceptor as SpiAuth
-    from tinysoa.spi import LoggingInterceptor as SpiLogging
-    from tinysoa.spi import MetricsInterceptor as SpiMetrics
-
-    assert SpiAuth is AuthInterceptor
-    assert SpiLogging is LoggingInterceptor
-    assert SpiMetrics is MetricsInterceptor
-
-
 def test_build_builtins_in_declaration_order() -> None:
     built = default_registry.build(
         [

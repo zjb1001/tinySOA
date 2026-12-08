@@ -6,6 +6,11 @@
 
 ## 0. 近期进展 (2026-11 / 2026-12)
 
+- **app 案例验证（2026-12）**：TinyMart 应用案例（本地分支 `feature/app-case`，未推送）
+  反推的开发者体验缺口归并到 §2.10；只补验收标准与收敛路径，不新增设计文档。
+- **本地执行路径（2026-12）**：`LocalServiceRegistry` / `LocalServiceInvoker` /
+  `ServiceProxy.for_local` 已在 `feature/local-execution` 落地；单进程应用与测试不再
+  需要自写 invoker。远程 invoker 未改动。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -118,7 +123,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `Container` | ✅ | 设计中的 `ServiceRegistry` 描述的是分布式注册表 | Phase 2: Container → 本地视图；SD 集成 → 分布式发现 |
-| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | 设计中是 InternalEventBus 驱动 | Phase 2: 保留 Hook 机制，增加 InternalEventBus 作为通知层 |
+| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | 设计中是 InternalEventBus 驱动；声明式实例 hooks 未纳入批量启停 | Phase 2: 保留 Hook 机制，补齐声明式 runtime 适配（见 §2.10） |
+| 声明式运行时作用域 | ⚠️ 类级元数据持有 instance/status/lock/transport | 多 runtime/测试隔离受限；`stop` 后 instance 保留；批量启停不跑 `on_start` | Phase 2: 按 [04-lifecycle](04-lifecycle.md) 与 [03-api-design](03-api-design.md) §3 收敛（定义/运行时分离、loop-safe 锁） |
 | `DependencyResolver` | ✅ `startup_order` / `startup_layers` / `shutdown_order` + 环检测 + strict 缺失依赖校验 | 远程依赖等待（SD 事件驱动）未接入 | Phase 3 |
 | `HealthChecker` | ✅ ABC + DefaultHealthChecker | 设计中有更丰富的健康探针 | Phase 2 扩展 |
 
@@ -138,7 +144,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器 | 设计中无 TCP 设计文档 | 新增 `design/10-tcp-protocol.md` |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器 | 无连接超时/重连/背压/心跳；关闭语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐，不单独拆协议文档 |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)
@@ -158,7 +164,9 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
-| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现 | Phase 2: 本地/EventBus 实现 |
+| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` + `LocalServiceInvoker` | 远程仍仅 SOME/IP；本地执行已落地 | Phase 2 ✅ 本地；后续 SD/远程扩展 |
+| 本地执行 / 客户端工厂 | ✅ `LocalServiceRegistry` + `LocalServiceInvoker` + `ServiceProxy.for_local` | 无独立多实例 factory/LB | Phase 2 ✅ 基础路径；多实例/LB 后续 |
+| `Method.idempotent` / 错误分层 | ❌ | `Method` 无幂等字段；`RetryError` 包一切；TimeoutError 在 policies | Phase 2: 按 [03-api-design](03-api-design.md) §6 + [05-interceptors-plugins](05-interceptors-plugins.md) §2.4 收敛 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
 | `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
 | `ServiceProxy` | ✅ 组合 `ServiceInvoker` + `InterceptorChain` + Retry/Timeout/CircuitBreaker | 无负载均衡/多实例故障转移 | Phase 3 |
@@ -169,7 +177,7 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ConfigLoader` | ✅ 多源加载 + 深合并；新段 env 映射（`TINYSOA_*`） | 无版本/灰度/热更新 | Phase 3 |
-| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 设计中的版本管理与灰度未实现 | Phase 3 |
+| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 缺 `eventbus` 段；嵌套 custom env 无映射；`0/1` 解析与缺失文件行为未明 | Phase 2/3: 按 [06-configuration](06-configuration.md) §2 增加 `eventbus` 段与解析规则；版本/灰度 Phase 3 |
 | `ConfigVersion` / `ConfigChange` | ❌ | — | Phase 3 |
 | `CanaryConfigDeployment` | ❌ | — | Phase 3 |
 | 配置热更新 | ⚠️ `reload()` 为桩代码 | — | Phase 3 |
@@ -179,7 +187,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `MetricsCollector` | ✅ Counter/Gauge/Histogram | 无 Prometheus 导出 | Phase 3 |
-| `TracingInterceptor` | ✅ Span + TracingContext | 非分布式（进程内） | Phase 3: TraceContext 注入 |
+| `TracingInterceptor` | ✅ Span + TracingContext | 非分布式（进程内）；本地 proxy 间不传播 | Phase 3: TraceContext 注入 |
+| 超时/取消指标语义 | ⚠️ timeout 取消走 `CancelledError`，拦截器可能不计 error | 与设计 SLO/告警口径不一致 | Phase 3: 在 [07-monitoring-tracing](07-monitoring-tracing.md) 定义 timeout/error 计数 |
 | `TraceContextHeader` (26B Payload) | ❌ | — | Phase 3 |
 | SLO 定义 + 告警 | ❌ | — | Phase 3 |
 
@@ -187,10 +196,10 @@
 
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
-| `RetryPolicy` | ✅ | — | Phase 2: 与 InterceptorChain 集成 |
-| `TimeoutPolicy` | ✅ | — | Phase 2: 与 InterceptorChain 集成 |
-| `CircuitBreaker` | ✅ | — | Phase 2: 与 InterceptorChain 集成 |
-| `LoadBalancer` | ❌ | — | Phase 2 |
+| `RetryPolicy` | ✅ | 非重试异常也包 `RetryError`；无幂等判定 | Phase 2: 与 InterceptorChain 集成，按 [05](05-interceptors-plugins.md) §2.4 收敛 |
+| `TimeoutPolicy` | ✅ | 私有 `TimeoutError`，未并入 `core/errors` | Phase 2: 统一错误层（[03](03-api-design.md) §6） |
+| `CircuitBreaker` | ✅ | 在 retry 内层且跨调用累积；失败分类未定义 | Phase 2: 显式作用域与失败分类（[05](05-interceptors-plugins.md) §5） |
+| `LoadBalancer` | ❌ | — | Phase 2/3: 按 [02](02-core-components.md) §4.4 |
 
 ### 2.9 内部事件
 
@@ -201,6 +210,23 @@
 | `InternalEventBus` ABC | — (不做) | 内部事件只有内存一种实现，ABC 无第二个实现 | 需要跨进程控制面时再引入接口 |
 | `DependencyCoordinator` | ✅ 订阅先行 + 本地快照 + `timeout_s` 超时 | 运行期掉线监控未实现 | Phase 3: 长驻 HealthMonitor |
 | `HealthMonitor` | ✅ 常驻健康检查 + 状态迁移发布 `SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY` | 无 DEGRADED 发布；无远程实例健康 | Phase 3: 接入 degraded 策略 |
+
+### 2.10 app 案例反推的验收缺口
+
+> 来源：TinyMart 应用案例（本地分支 `feature/app-case`，未推送）。
+> 这里只记录**现有设计的验收缺口与收敛路径**，不新增设计文档；设计目标仍以
+> [03](03-api-design.md) / [04](04-lifecycle.md) / [05](05-interceptors-plugins.md) /
+> [06](06-configuration.md) / [07](07-monitoring-tracing.md) 为准。
+
+| 缺口 | 现有设计依据 | 当前差距 | 收敛 / 验收 |
+|---|---|---|---|
+| 本地执行与客户端工厂 | [03](03-api-design.md) §4；[02](02-core-components.md) §4.4 | ✅ 基础路径已实现（`feature/local-execution`） | 已满足：单进程不写 invoker 即可用 `ServiceProxy`；非 RUNNING 快速失败；多实例/LB 不在本增量 |
+| 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | 类级 instance/status/lock；批量启停不跑 `on_start`；测试需固定 loop | Phase 2：多 runtime/多循环隔离；`start_all` 按依赖跑 hooks；锁不再类级 |
+| 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `RetryError` 包一切；无 `BusinessError`/`idempotent`；超时取消可绕过补偿 | Phase 2：错误分层、幂等判定、取消契约；指标口径在 07 定义 |
+| 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
+| EventBus 配置 | [06](06-configuration.md) §2 | 无 `eventbus` 段；嵌套 custom env 不可映射；`0/1` 与缺失文件行为未明 | Phase 2/3：schema 增 `eventbus`；嵌套 env/JSON/list 规则；整数按 schema 解析；缺失文件报错 |
+| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | 无 connect timeout/重连/背压/心跳 | Phase 3：有界连接、重连重订阅、有界队列；观测连接状态 |
+| 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 
 ---
 
@@ -221,6 +247,9 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ @Service 装饰器 → Container 的声明式封装 (2026-12)
   ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
+  ✅ 本地执行 + ServiceProxy.for_local (2026-12)；独立 client factory/LB 待后续
+  → 声明式运行时作用域 + 批量 hooks（04）
+  → 失败/取消/幂等模型（03 §6 / 05 §2.4）
   → SOME/IP SD 集成 → 分布式服务发现
   ✅ Config schema 扩展 → 匹配设计 YAML 结构 (2026-12)
   ✅ DependencyResolver → 拓扑排序 + 分层 + 环检测 (2026-11)
@@ -235,6 +264,9 @@ Phase 3 (v0.3 — 生产级)
   → ConfigVersion + CanaryConfigDeployment
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
+  → eventbus 配置段 + 事件-topic 绑定（06 §2）
+  → TCP 连接管理：超时/重连/背压（02）
+  → timeout/error 指标口径（07）
   → ConnectionManager / 连接池
 
 Phase 4 (v1.0 — 生态)
@@ -261,3 +293,6 @@ Phase 4 (v1.0 — 生态)
 | [09-internal-event-model](09-internal-event-model.md) | InternalEventBus、12 事件类型、事件驱动模式 | 契约 + 具体分发器 + Lifecycle/Dependency 接入已实现；SD/健康/配置发布者未接入；不引入 ABC (ADR-005) |
 | [10-control-plane-governance](10-control-plane-governance.md) | 数据面/控制面、事实/命令、治理边界 | 已文档化；SD/健康/配置发布者待接入 |
 | [testing-framework](../TESTING.md) | 测试分层、pytest 配置、CI 形状 | 已移出 design/；unit/integration/examples/system 分层可运行，以 `make ci` 为准 |
+
+> 说明：§2.10 的条目来自应用案例的验收反推。设计文档保持目标抽象，不为单个实现补写
+> 实现级文档；若某概念在现有设计中确实缺失，先在对应章节补抽象级定义，再落实现。

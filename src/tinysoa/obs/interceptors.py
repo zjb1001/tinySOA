@@ -107,6 +107,9 @@ class AuthInterceptor(Interceptor):
         await next_invoker(context)
 
 
+_BucketKey = Tuple[object, ...]
+
+
 class _TokenBucket:
     """Thread-safe token bucket shared by all keys of one interceptor."""
 
@@ -115,9 +118,9 @@ class _TokenBucket:
         self._burst = burst
         self._clock = clock
         self._lock = threading.Lock()
-        self._state: Dict[Tuple[int, ...], Tuple[float, float]] = {}
+        self._state: Dict[_BucketKey, Tuple[float, float]] = {}
 
-    def try_acquire(self, key: Tuple[int, ...]) -> bool:
+    def try_acquire(self, key: _BucketKey) -> bool:
         with self._lock:
             now = self._clock()
             tokens, last = self._state.get(key, (float(self._burst), now))
@@ -159,6 +162,13 @@ class RateLimitInterceptor(Interceptor):
             burst = max(1, math.ceil(rate_value))
         elif isinstance(burst, bool) or not isinstance(burst, int) or burst < 1:
             raise ValidationError("burst must be a positive integer")
+        else:
+            try:
+                float(burst)
+            except OverflowError as exc:
+                raise ValidationError(
+                    "burst must be a representable positive integer"
+                ) from exc
         if not isinstance(per_method, bool):
             raise ValidationError("per_method must be a boolean")
         if isinstance(priority, bool) or not isinstance(priority, int):
@@ -192,7 +202,9 @@ class RateLimitInterceptor(Interceptor):
         self, context: InvocationContext, next_invoker: Invoker
     ) -> None:
         if self._per_method:
-            key: Tuple[int, ...] = (context.service.id, context.method.id)
+            # Use the canonical method name: a caller-supplied Method object
+            # with a non-canonical id must not get a separate bucket.
+            key: _BucketKey = (context.service.id, context.method.name)
         else:
             key = (context.service.id,)
         if not self._bucket.try_acquire(key):

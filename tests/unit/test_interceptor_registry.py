@@ -91,6 +91,8 @@ def test_rate_limit_factory_options() -> None:
         default_registry.build([_entry("rate_limit")])
     with pytest.raises(ValidationError):
         default_registry.build([_entry("rate_limit", rate=0)])
+    with pytest.raises(ValidationError):
+        default_registry.build([_entry("rate_limit", rate=1, burst=0)])
 
 
 def test_priority_overrides_and_validation() -> None:

@@ -632,7 +632,8 @@ interceptors:
 - **Caching 可 short-circuit**: 命中缓存 → 跳过 RateLimit、RPC 等
 - **Retry 跨越 RPC**: 整个 RPC 调用都在重试范围内
 - **Metrics 在 Retry 之后**: 统计的是最终结果 (含重试次数)
-- **RateLimit 不在 Retry 外**: 避免重试时重复消费令牌
+- **RateLimit 与 Retry**: 当前 `ServiceProxy` 的 retry 会重入整条 chain，令牌按
+  attempt 消耗；建议 `burst >= max_attempts`，后续可做令牌租约去重
 
 **服务端推荐顺序**:
 

@@ -123,6 +123,16 @@ async def test_per_method_isolation() -> None:
     await limiter.intercept(other_method, _terminal)
     assert other_method.error is None
 
+    # A non-canonical Method object with the exhausted method's name must not
+    # get a fresh bucket.
+    non_canonical = InvocationContext(
+        service=SERVICE,
+        method=Method("add", 999),
+        request=Message(payload={}),
+    )
+    await limiter.intercept(non_canonical, _terminal)
+    assert isinstance(non_canonical.error, RateLimitExceededError)
+
     other_service = Service(
         name="other",
         id=0x5678,
@@ -208,6 +218,7 @@ def test_token_bucket_is_thread_safe() -> None:
         {"rate": 1, "burst": -1},
         {"rate": 1, "burst": True},
         {"rate": 1, "burst": 1.5},
+        {"rate": 1, "burst": 10**400},
         {"rate": 1, "per_method": 1},
         {"rate": 1, "priority": True},
         {"rate": 1, "clock": None},

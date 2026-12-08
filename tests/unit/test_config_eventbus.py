@@ -117,6 +117,7 @@ def test_eventbus_env_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(prefix + "EVENTBUS_KIND", "tcp")
     monkeypatch.setenv(prefix + "EVENTBUS_OPTIONS__HOST", "127.0.0.1")
     monkeypatch.setenv(prefix + "EVENTBUS_OPTIONS__PORT", "19001")
+    monkeypatch.setenv(prefix + "EVENTBUS_OPTIONS__MAX_INFLIGHT_PUBLISHES", "1")
     monkeypatch.setenv(
         prefix + "EVENTBUS_BINDINGS",
         json.dumps([{"topic": "demo.topic", "options": {"service_id": 1}}]),
@@ -125,7 +126,11 @@ def test_eventbus_env_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
     config = ConfigLoader().load(env_prefix=prefix)
 
     assert config.eventbus.kind == "tcp"
-    assert config.eventbus.options == {"host": "127.0.0.1", "port": 19001}
+    assert config.eventbus.options == {
+        "host": "127.0.0.1",
+        "port": 19001,
+        "max_inflight_publishes": 1,
+    }
     assert config.eventbus.bindings[0].topic == "demo.topic"
     assert config.eventbus.to_event_bus_config().kind is EventBusKind.TCP
 

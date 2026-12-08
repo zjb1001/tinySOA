@@ -46,6 +46,12 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
                 "reconnect_stable_s", 5.0, minimum=0.001
             ),
             write_timeout=write_timeout,
+            max_inflight_publishes=(
+                None
+                if config.options.get("max_inflight_publishes") is None
+                else config.option_int("max_inflight_publishes", 1, minimum=1)
+            ),
+            publish_overflow=config.option_str("publish_overflow", "block"),
             heartbeat_interval=(
                 config.option_float("heartbeat_interval_s", 10.0, minimum=0.001)
                 if "heartbeat_interval_s" in config.options

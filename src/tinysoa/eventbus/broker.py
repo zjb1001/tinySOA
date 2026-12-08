@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 import math
-from typing import Dict, List, Optional
+from collections import deque
+from typing import Deque, Dict, List, Optional
 
 from tinysoa.core.errors import StateError, UnavailableError, ValidationError
 
@@ -46,6 +47,8 @@ class BrokerEventBus(ManagedEventBus):
         reconnect_max_delay: float = 5.0,
         reconnect_stable: float = 5.0,
         write_timeout: Optional[float] = None,
+        max_inflight_publishes: Optional[int] = None,
+        publish_overflow: str = "block",
         heartbeat_interval: Optional[float] = None,
         heartbeat_timeout: Optional[float] = None,
     ):
@@ -67,6 +70,17 @@ class BrokerEventBus(ManagedEventBus):
         if write_timeout is not None:
             if not _is_finite_number(write_timeout) or write_timeout <= 0:
                 raise ValidationError("write_timeout must be a positive number")
+        if max_inflight_publishes is not None:
+            if (
+                isinstance(max_inflight_publishes, bool)
+                or not isinstance(max_inflight_publishes, int)
+                or max_inflight_publishes < 1
+            ):
+                raise ValidationError("max_inflight_publishes must be an integer >= 1")
+        if publish_overflow not in ("block", "error", "drop"):
+            raise ValidationError(
+                "publish_overflow must be one of 'block', 'error', 'drop'"
+            )
         if heartbeat_interval is None:
             if heartbeat_timeout is not None:
                 raise ValidationError(
@@ -97,6 +111,12 @@ class BrokerEventBus(ManagedEventBus):
         self._reconnect_max_delay = float(reconnect_max_delay)
         self._reconnect_stable = float(reconnect_stable)
         self._write_timeout = None if write_timeout is None else float(write_timeout)
+        self._max_inflight_publishes = max_inflight_publishes
+        self._publish_overflow = publish_overflow
+        self._inflight_publishes = 0
+        self._dropped_publishes = 0
+        self._publish_waiters: Deque[asyncio.Future[None]] = deque()
+        self._publish_open = True
         self._heartbeat_interval = (
             None if heartbeat_interval is None else float(heartbeat_interval)
         )
@@ -126,6 +146,22 @@ class BrokerEventBus(ManagedEventBus):
         return self._write_timeout
 
     @property
+    def max_inflight_publishes(self) -> Optional[int]:
+        return self._max_inflight_publishes
+
+    @property
+    def publish_overflow(self) -> str:
+        return self._publish_overflow
+
+    @property
+    def inflight_publishes(self) -> int:
+        return self._inflight_publishes
+
+    @property
+    def dropped_publishes(self) -> int:
+        return self._dropped_publishes
+
+    @property
     def heartbeat_interval(self) -> Optional[float]:
         return self._heartbeat_interval
 
@@ -144,6 +180,7 @@ class BrokerEventBus(ManagedEventBus):
             return
         await self._stream.open()
         self._stopping = False
+        self._publish_open = True
         self._started = True
         self._reader_task = asyncio.create_task(
             self._run(),
@@ -155,6 +192,8 @@ class BrokerEventBus(ManagedEventBus):
         if not self._started and self._reader_task is None:
             return
         self._stopping = True
+        self._publish_open = False
+        self._abort_publish_waiters()
         self._started = False
         reader_task, self._reader_task = self._reader_task, None
         error: Optional[BaseException] = None
@@ -175,12 +214,73 @@ class BrokerEventBus(ManagedEventBus):
         if error is not None:
             raise error
 
+    async def _acquire_publish_slot(self) -> bool:
+        if not self._publish_open:
+            raise StateError("BrokerEventBus is stopping")
+        limit = self._max_inflight_publishes
+        if limit is None:
+            self._inflight_publishes += 1
+            return True
+        if self._inflight_publishes < limit and not self._publish_waiters:
+            self._inflight_publishes += 1
+            return True
+        if self._publish_overflow == "error":
+            raise UnavailableError(f"broker publish queue full (max {limit})")
+        if self._publish_overflow == "drop":
+            self._dropped_publishes += 1
+            return False
+        # block: queue in FIFO order; a released slot is handed directly to
+        # the oldest waiter so a hot publisher cannot overtake it.
+        waiter: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._publish_waiters.append(waiter)
+        try:
+            await waiter
+        except asyncio.CancelledError:
+            if waiter.done() and not waiter.cancelled():
+                # The slot was handed to us before cancellation: pass it on.
+                self._handoff_or_release()
+            else:
+                try:
+                    self._publish_waiters.remove(waiter)
+                except ValueError:
+                    pass
+            raise
+        return True
+
+    def _handoff_or_release(self) -> None:
+        while self._publish_waiters:
+            waiter = self._publish_waiters.popleft()
+            if waiter.done():
+                continue
+            waiter.set_result(None)
+            return  # slot transferred; the in-flight count is unchanged
+        self._inflight_publishes -= 1
+
+    def _release_publish_slot(self) -> None:
+        self._handoff_or_release()
+
+    def _abort_publish_waiters(self) -> None:
+        while self._publish_waiters:
+            waiter = self._publish_waiters.popleft()
+            if not waiter.done():
+                waiter.set_exception(StateError("BrokerEventBus is stopping"))
+
     async def publish(self, message: EventMessage) -> None:
-        """Send one event through the broker stream."""
+        """Send one event through the broker stream.
+
+        With ``max_inflight_publishes`` set, at most that many publishes may
+        be in flight; overflow follows ``publish_overflow``.  The ``block``
+        policy queues waiters FIFO and hands released slots to the oldest one.
+        """
         stream = self._require_stream()
-        frame = {"action": "publish", "message": message.to_dict()}
-        stream.write(json.dumps(frame).encode("utf-8") + b"\n")
-        await self._drain(label="publish")
+        if not await self._acquire_publish_slot():
+            return
+        try:
+            frame = {"action": "publish", "message": message.to_dict()}
+            stream.write(json.dumps(frame).encode("utf-8") + b"\n")
+            await self._drain(label="publish")
+        finally:
+            self._release_publish_slot()
 
     async def _drain(self, *, label: str) -> None:
         """Wait for the stream to flush, optionally bounded by ``write_timeout``.

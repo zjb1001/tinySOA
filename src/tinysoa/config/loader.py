@@ -112,7 +112,9 @@ class ConfigLoader:
         return config_data
 
     #: EventBus options that must be parsed as integers, not booleans.
-    _EVENTBUS_INT_OPTIONS = frozenset({"port", "publisher_port"})
+    _EVENTBUS_INT_OPTIONS = frozenset(
+        {"port", "publisher_port", "max_inflight_publishes"}
+    )
 
     def _apply_eventbus_env(
         self, target: Dict[str, Any], field: str, value: str

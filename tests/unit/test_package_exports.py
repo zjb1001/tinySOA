@@ -14,6 +14,10 @@ def test_root_declarative_exports() -> None:
     assert callable(tinysoa.Service)
     assert callable(tinysoa.service)
     assert callable(tinysoa.rpc)
+    assert callable(tinysoa.eventgroup)
+    assert tinysoa.EventGroup is not None
+    assert tinysoa.SomeIPBind is not None
+    assert tinysoa.BoundEventGroup is not None
 
 
 def test_runtime_facade_exports() -> None:

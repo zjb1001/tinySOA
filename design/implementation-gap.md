@@ -6,10 +6,17 @@
 
 ## 0. 近期进展 (2026-11 / 2026-12)
 
+- **声明式 eventgroup + 传输绑定**：新增 `eventgroup(id=..., events=[...])` 与
+  `SomeIPBind`；`@Service.start(bind=...)` 通过 `SomeIPService` / `SomeIPEndpoint`
+  建立传输。publisher 自动注册 `@rpc` METHOD 与 eventgroup，实例侧
+  `status.values[...]` + `await status.notify_once(...)` 发布原始字节；subscriber
+  自动订阅并把 `(event_id, payload)` 分发给 `on_<属性名>`。`SomeIPService` 新增
+  `register_eventgroup` / `notify_events` / `subscribe_eventgroup`；订阅端
+  `include_event_id=True` 时保留 event id（`method_id & 0x7FFF`）。
 - **声明式服务 API**：新增 `@Service` / `@rpc`（`tinysoa.declarative`），自动生成
   `Service` / `Method` 描述符，提供 `service_descriptor()` / `service_metadata()` /
   `register()` / `start()` / `stop()`；`start/stop` 可复用 `LifecycleManager` 的依赖门禁、
-  hooks 与控制面事件。首版不含 `eventgroup` 与传输绑定。
+  hooks 与控制面事件。
 - **健康监控接入控制面**：新增 `HealthMonitor`，周期性调用 `HealthChecker`，
   在 HEALTHY→UNHEALTHY 时发布 `SERVICE_UNHEALTHY`，在恢复时发布
   `SERVICE_READY(recovered=True)`；重复状态不重复发布，checker 异常按单个服务隔离。
@@ -62,7 +69,9 @@
 **决策**: 命令式 API 是正确的底层基础。`@Service` 作为其语法糖已在 2026-12 落地
 （`tinysoa.declarative`）：完成 Service 构建、`@rpc` 方法发现、Container 注册与
 `on_start` / `on_stop` 生命周期；有 container 时经 `LifecycleManager` 启停，复用其依赖
-门禁、hooks 与控制面事件。`eventgroup` 与传输绑定留到 SOME/IP 门面迭代。
+门禁、hooks 与控制面事件。2026-12 补齐 `eventgroup` 与 `start(bind=SomeIPBind(...))`
+传输绑定：publisher 自动注册 METHOD/eventgroup 并支持 `notify_once`，subscriber 自动
+订阅并按 `(event_id, payload)` 分发。
 
 ### ADR-005: 控制面事件用具体分发器，不引入第二个 EventBus ABC
 
@@ -114,7 +123,7 @@
 | `EventBus` ABC | ✅ 4 抽象方法 + `topology` | — | — |
 | `ManagedEventBus` | ✅ `async start()/stop()` | — | — |
 | `TopicPublisher` / `TopicSubscriber` | ✅ 应用层门面，封装 topic / `EventMessage` | TCP/SOME-IP 共用 | — |
-| `SomeIPService` | ✅ 应用层门面：publisher/subscriber/method/invoke，共享一个 endpoint | field 待接入 | Phase 4 |
+| `SomeIPService` | ✅ 应用层门面：publisher/subscriber/method/invoke + 原始 eventgroup `notify_events` / `subscribe_eventgroup`，共享一个 endpoint | field 待接入 | Phase 4 |
 | `EventBusBroker` ABC | ✅ `start()/stop()` | 目前只有 TCP 实现 | 后续 broker 拓扑（如 MQTT 客户端对接外部 broker）复用 |
 | `BrokerEventBus` | ✅ 通用 broker 客户端，注入 `MessageStream` | — | 新 transport 只需实现 `MessageStream` |
 | `InMemoryEventBus` | ✅ `topology=LOCAL` | — | — |
@@ -145,7 +154,7 @@
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
 | `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现 | Phase 2: 本地/EventBus 实现 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
-| `@Service` / `@rpc` 装饰器 | ✅ `tinysoa.declarative`：Service 构建 + 方法发现 + Container 注册 + on_start/on_stop | eventgroup / 传输绑定未接入 | 后续与 SomeIPService 对齐 |
+| `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
 | `ServiceProxy` | ✅ 组合 `ServiceInvoker` + `InterceptorChain` + Retry/Timeout/CircuitBreaker | 无负载均衡/多实例故障转移 | Phase 3 |
 | `CallContext` / `ContextManager` | ❌ | — | Phase 2 |
 
@@ -204,6 +213,7 @@ Phase 1 (v0.1 — 当前)
 Phase 2 (v0.2 — 收敛目标)
   ✅ InternalEventDispatcher → 驱动生命周期与依赖通知 (2026-11)
   ✅ @Service 装饰器 → Container 的声明式封装 (2026-12)
+  ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
   → SOME/IP SD 集成 → 分布式服务发现
   → Config schema 扩展 → 匹配设计 YAML 结构
@@ -236,7 +246,7 @@ Phase 4 (v1.0 — 生态)
 |---------|---------|---------|
 | [01-overview](01-overview.md) | 架构四层图、Phase 路线图、成功标准 | 架构图以 ServiceProxy 为中心；实际以 EventBus 为中心 (见 ADR-001) |
 | [02-core-components](02-core-components.md) | ServiceRegistry、ConnectionManager、SD、ServiceProxy、LoadBalancer 设计 | 仅 EventBus 完全实现；ServiceProxy/LB/SD 为 Phase 2 |
-| [03-api-design](03-api-design.md) | @Service 声明式 API、ServiceProxy 接口 | ServiceProxy 已实现；@Service 声明式 API 未实现，当前为命令式 Container API (见 ADR-004) |
+| [03-api-design](03-api-design.md) | @Service 声明式 API、eventgroup、ServiceProxy 接口 | `@Service` / `@rpc` / `eventgroup` / `start(bind=...)` 与 ServiceProxy 已实现；`@rpc` 仍为单 payload 契约 (见 ADR-004) |
 | [04-lifecycle](04-lifecycle.md) | FSM (含 DEGRADED)、InternalEventBus 驱动、DependencyResolver | 基础 FSM + DependencyResolver 已实现；InternalEventBus 缺失 |
 | [05-interceptors-plugins](05-interceptors-plugins.md) | 三方法接口、8 个内置拦截器、执行流程图 | 中间件接口先行 (见 ADR-002); 3/8 拦截器实现 |
 | [06-configuration](06-configuration.md) | 配置结构、版本管理、灰度部署、原子性边界 | ConfigLoader 实现基础加载；版本/灰度未实现 |

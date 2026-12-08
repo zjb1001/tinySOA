@@ -22,6 +22,7 @@
 
 ```python
 from tinysoa import Service, rpc, eventgroup
+from tinysoa.core.model import Event
 
 @Service(
     service_id=0x1234,
@@ -39,7 +40,7 @@ class CalcService:
         return a * b
 
     # 事件组：用于发布状态变化通知
-    status = eventgroup(id=0x0001)
+    status = eventgroup(id=0x0001, events=[Event("status", 0x0001)])
 
     async def on_start(self):
         # 初始化资源、连接、缓存等
@@ -53,6 +54,7 @@ class CalcService:
 ```python
 # 伪代码，仅为API提案
 from tinysoa import Service, rpc, eventgroup
+from tinysoa.core.model import Event
 
 @Service(
     service_id=0x1234,
@@ -70,7 +72,7 @@ class CalcService:
         return a * b
 
     # 事件组：用于发布状态变化通知
-    status = eventgroup(id=0x0001)
+    status = eventgroup(id=0x0001, events=[Event("status", 0x0001)])
 
     async def on_start(self):
         # 初始化资源、连接、缓存等
@@ -82,7 +84,9 @@ class CalcService:
 
 
 async def main():
-    svc = await CalcService.start(bind=("0.0.0.0", 30490))
+    # 30490 是 pysomeip 的 SD 端口；服务 unicast 端口请另选（0 = 自动分配）。
+    await CalcService.start(bind=("127.0.0.1", 30991))
+    svc = CalcService.service_metadata().instance
     # 更新事件值并通知
     svc.status.values[0x0001] = b"ready"
     await svc.status.notify_once(events=[0x0001])
@@ -91,12 +95,22 @@ async def main():
 要点：
 - `@Service` 装饰器将类与元数据绑定，并提供 `start()/stop()` 生命周期方法。
 - `@rpc` 装饰器将协程方法绑定到 SOME/IP `method_id`，自动完成序列化/反序列化。
-- `eventgroup(...)` 基于 `SimpleEventgroup`，支持周期性通知与一次性通知。
+- `eventgroup(...)` 基于 `SimpleEventgroup`；声明式 API 只暴露一次性
+  `notify_once()`（绑定 `interval=None`），周期性通知由应用循环驱动，避免隐式
+  2 Hz 重发。
 
-> **实现状态 (2026-12)**：`@Service` / `@rpc` 已在 `tinysoa.declarative` 落地，
-> 提供 `service_descriptor()` / `service_metadata()` / `register()` / `start()` /
-> `stop()`；`start/stop` 可传入 `LifecycleManager` 以复用依赖门禁、hooks 与控制面事件。
-> `eventgroup` 与 `bind` 传输绑定尚未实现，属于后续 SOME/IP 门面迭代。
+> **实现状态 (2026-12)**：`@Service` / `@rpc` / `eventgroup` 已在
+> `tinysoa.declarative` 落地，提供 `service_descriptor()` / `service_metadata()` /
+> `register()` / `start()` / `stop()`；`start/stop` 可传入 `LifecycleManager` 以复用
+> 依赖门禁、hooks 与控制面事件。`start(bind=SomeIPBind(...))` 会通过
+> `SomeIPService` / `SomeIPEndpoint` 建立传输：publisher 注册 METHOD 与 eventgroup，
+> subscriber 订阅 eventgroup 并把 `(event_id, payload)` 分发给
+> `on_<属性名>`（例如 `on_status`）。
+>
+> 两个实现约束：① 当前 `@rpc` 只支持单个 `payload` 参数（不做位置参数解包）；
+> ② 通知 event id 限定在 `0..0x7FFE`（pysomeip 用 `0x8000 | event_id` 作为
+> method id）。`bind` 的 `port` 是 publisher unicast 端口，`0` 表示自动分配，
+> 不要使用 SD 端口 30490。
 
 ## 4. 客户端代理（Client / Proxy）
 

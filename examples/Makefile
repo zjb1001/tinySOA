@@ -41,6 +41,7 @@ SOMEIP_ONE_PUB_MANY_SUBS := $(SELF_DIR)someip_pubsub_one_pub_many_subs/
 SOMEIP_MANY_PUBS_ONE_SUB := $(SELF_DIR)someip_pubsub_many_pubs_one_sub/
 SOMEIP_CALL := $(SELF_DIR)someip_method_call/
 SOMEIP_SIGNAL := $(SELF_DIR)someip_method_signal_message/
+SOMEIP_DECL_EVENTGROUP := $(SELF_DIR)someip_declarative_eventgroup/
 
 # =========================================================================
 # Help
@@ -73,6 +74,8 @@ help: ## 显示帮助
 	@echo "  make tmux-calc                  tmux：Calculator RPC"
 	@echo "  make smoke-signal-message       冒烟：Signal → Message method call"
 	@echo "  make tmux-signal-message        tmux：Signal → Message method call"
+	@echo "  make smoke-declarative-eventgroup  冒烟：声明式 @Service eventgroup"
+	@echo "  make tmux-declarative-eventgroup   tmux：声明式 @Service eventgroup"
 	@echo ""
 	@echo "=== 全局 ==="
 	@echo "  make start-all                   后台启动所有常驻示例组"
@@ -123,7 +126,8 @@ tmux-dependency-events: ## tmux 可视化依赖事件案例
 # =========================================================================
 # SOME/IP RPC
 # =========================================================================
-.PHONY: smoke-calc tmux-calc smoke-signal-message tmux-signal-message
+.PHONY: smoke-calc tmux-calc smoke-signal-message tmux-signal-message \
+        smoke-declarative-eventgroup tmux-declarative-eventgroup
 smoke-calc: ## SOME/IP Calculator RPC 冒烟
 	@$(MAKE) -C $(SOMEIP_CALL) smoke
 
@@ -135,6 +139,12 @@ smoke-signal-message: ## SOME/IP Signal → Message method call 冒烟
 
 tmux-signal-message: ## tmux 可视化 Signal → Message method call
 	@$(MAKE) -C $(SOMEIP_SIGNAL) tmux
+
+smoke-declarative-eventgroup: ## 声明式 @Service eventgroup 冒烟
+	@$(MAKE) -C $(SOMEIP_DECL_EVENTGROUP) smoke
+
+tmux-declarative-eventgroup: ## tmux 可视化声明式 @Service eventgroup
+	@$(MAKE) -C $(SOMEIP_DECL_EVENTGROUP) tmux
 
 # =========================================================================
 # TCP broker
@@ -227,5 +237,6 @@ clean-all: stop-all ## 停止全部进程并清理产物
 	@$(MAKE) -C $(SOMEIP_MANY_PUBS_ONE_SUB) clean 2>/dev/null || true
 	@$(MAKE) -C $(SOMEIP_CALL) clean 2>/dev/null || true
 	@$(MAKE) -C $(SOMEIP_SIGNAL) clean 2>/dev/null || true
+	@$(MAKE) -C $(SOMEIP_DECL_EVENTGROUP) clean 2>/dev/null || true
 	@rm -f $(SELF_DIR)*.pid $(SELF_DIR)*.log
 	@echo ">> 全局清理完成"

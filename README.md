@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、控制面事件 ✅、`@Service` / `@rpc` ✅；SD 全量发现、配置 schema 扩展待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅；SD 全量发现、配置 schema 扩展待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 
@@ -46,7 +46,7 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 ## 目录结构
 - `src/tinysoa/`：核心源码（core/runtime/api/spi/policies/eventbus/obs/config）
 - `tests/`：测试用例
-- `examples/`：11 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
+- `examples/`：12 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
 - `third_party/`：第三方依赖（以 git submodule 形式引入）
   - `third_party/pysomeip/`：[pysomeip](https://github.com/afflux/pysomeip)，SOME/IP 协议栈（提供 `someip` 包），供 `src/tinysoa/eventbus/someip.py` 使用
 
@@ -293,8 +293,11 @@ await CalcService.stop()                        # on_stop + STOPPED
 传入 `lifecycle=LifecycleManager(container, ...)` 时，`start/stop` 会复用其依赖门禁、
 hooks 与 `SERVICE_READY` / `SERVICE_STOPPED` 控制面事件；只传 `container` 时使用默认
 manager。首版范围：`@Service` / `@rpc`、`service_descriptor()`、`service_metadata()`、
-`register()`、`start()` / `stop()`；`eventgroup` 与传输绑定留到 SOME/IP 门面的后续迭代。
-完整测试见 [tests/unit/test_declarative_service.py](tests/unit/test_declarative_service.py)。
+`register()`、`start()` / `stop()`；`eventgroup` 与 `start(bind=SomeIPBind(...))`
+传输绑定已在 2026-12 落地（publisher / subscriber），详见
+[examples/someip_declarative_eventgroup/](examples/someip_declarative_eventgroup/)。
+完整测试见 [tests/unit/test_declarative_service.py](tests/unit/test_declarative_service.py)
+与 [tests/unit/test_declarative_eventgroup.py](tests/unit/test_declarative_eventgroup.py)。
 
 ### 完整可运行示例
 
@@ -321,6 +324,7 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
   **数据面/控制面边界**
 - 看 `examples/local_interceptor_auth/app.py` 了解如何写**自定义拦截器**（认证 + 优先级排序 + 短路）
 - 看 `examples/someip_method_signal_message/` 了解 **声明式 `@Service` + SOME/IP method 的 signal→message 封装**
+- 看 `examples/someip_declarative_eventgroup/` 了解 **`eventgroup` + `start(bind=...)` 的声明式 SOME/IP 发布/订阅**
 - 看 `examples/tcp_pubsub_one_pub_many_subs/` 了解 **TCPEventBus 多进程发布/订阅**
 - 看 `examples/someip_pubsub_one_pub_many_subs/` 了解 **SOME/IP 跨进程发布/订阅**
 - 看 `design/` 目录了解架构设计细节
@@ -343,7 +347,8 @@ make -C examples topologies
 ```
 
 ## 主要能力
-- **声明式 API**：`@Service` / `@rpc` 生成 Service/Method 描述符，复用 `Container` / `LifecycleManager`
+- **声明式 API**：`@Service` / `@rpc` / `eventgroup` 生成 Service/Method/Event 描述符，
+  `start(bind=SomeIPBind(...))` 绑定 SOME/IP 发布/订阅，复用 `Container` / `LifecycleManager`
 - **运行时**：`Container`、`LifecycleManager`（Hook + 依赖感知启停）、`DependencyResolver`、`ServiceProxy`
 - **控制面**：`InternalEventDispatcher` 强类型事实、`DependencyCoordinator` 快照+事件等待、
   `HealthMonitor` 健康事实（`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）

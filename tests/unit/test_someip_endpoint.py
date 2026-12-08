@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tinysoa.core.errors import StateError
 from tinysoa.eventbus import (
     SomeIPMethodDispatcher,
     SomeIPMethodInvoker,
@@ -59,7 +60,7 @@ async def test_endpoint_subscribe_requires_start() -> None:
     async def handler(_payload: bytes) -> None:
         return None
 
-    with pytest.raises(RuntimeError, match="not started"):
+    with pytest.raises(StateError, match="not started"):
         await endpoint.subscribe(
             service_id=1,
             instance_id=1,

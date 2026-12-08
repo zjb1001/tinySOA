@@ -202,9 +202,27 @@ class RateLimitInterceptor(Interceptor):
         self, context: InvocationContext, next_invoker: Invoker
     ) -> None:
         if self._per_method:
-            # Use the canonical method name: a caller-supplied Method object
-            # with a non-canonical id must not get a separate bucket.
-            key: _BucketKey = (context.service.id, context.method.name)
+            # Resolve the canonical method from the service descriptor; never
+            # trust caller-supplied id/name fields for bucket identity.
+            canonical_id: Optional[int] = None
+            methods = getattr(context.service, "methods", ())
+            for candidate in methods:
+                if candidate.id == context.method.id:
+                    canonical_id = candidate.id
+                    break
+            if canonical_id is None:
+                name = context.method.name
+                if isinstance(name, str):
+                    for candidate in methods:
+                        if candidate.name == name:
+                            canonical_id = candidate.id
+                            break
+            # A method that cannot be resolved is still bounded: all unknown
+            # methods of one service share a single fallback bucket.
+            key: _BucketKey = (
+                context.service.id,
+                canonical_id if canonical_id is not None else -1,
+            )
         else:
             key = (context.service.id,)
         if not self._bucket.try_acquire(key):

@@ -123,15 +123,37 @@ async def test_per_method_isolation() -> None:
     await limiter.intercept(other_method, _terminal)
     assert other_method.error is None
 
-    # A non-canonical Method object with the exhausted method's name must not
-    # get a fresh bucket.
-    non_canonical = InvocationContext(
+    # Name-forged and id-forged Method objects must resolve to the canonical
+    # method and cannot get a fresh bucket.
+    for candidate in (
+        Method("add", 999),
+        Method("fresh", 1),
+        Method(["x"], 1),
+    ):
+        forged = InvocationContext(
+            service=SERVICE,
+            method=candidate,
+            request=Message(payload={}),
+        )
+        await limiter.intercept(forged, _terminal)
+        assert isinstance(forged.error, RateLimitExceededError), candidate
+
+    # Fully unknown methods share one bounded fallback bucket per service.
+    fallback_limiter = RateLimitInterceptor(rate=1, burst=1, clock=FakeClock())
+    first_unknown = InvocationContext(
         service=SERVICE,
-        method=Method("add", 999),
+        method=Method("unknown-1", 1001),
         request=Message(payload={}),
     )
-    await limiter.intercept(non_canonical, _terminal)
-    assert isinstance(non_canonical.error, RateLimitExceededError)
+    second_unknown = InvocationContext(
+        service=SERVICE,
+        method=Method("unknown-2", 1002),
+        request=Message(payload={}),
+    )
+    await fallback_limiter.intercept(first_unknown, _terminal)
+    assert first_unknown.error is None
+    await fallback_limiter.intercept(second_unknown, _terminal)
+    assert isinstance(second_unknown.error, RateLimitExceededError)
 
     other_service = Service(
         name="other",

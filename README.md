@@ -45,6 +45,7 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 
 ## 目录结构
 - `src/tinysoa/`：核心源码（core/runtime/api/spi/policies/eventbus/obs/config）
+- `app/`：端到端应用案例（TinyMart 订单流程 + DX 评估）
 - `tests/`：测试用例
 - `examples/`：12 个渐进案例，按 `local_*` / `tcp_*` / `someip_*` 命名（见 [examples/README.md](examples/README.md)）
 - `third_party/`：第三方依赖（以 git submodule 形式引入）
@@ -314,6 +315,23 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.local_echo_service.
 13:55:14 | response: {'echo': 'Hello Async World', ...}
 13:55:14 | echo service terminated
 ```
+
+### 端到端应用案例（`app/`）
+
+`app/` 把上面的能力组合成一个可运行的订单应用（下单 → 库存 → 支付 → 通知），
+并附一份开发者视角的 DX 评估。默认 `InMemoryEventBus`，无网络、无后台进程：
+
+```bash
+make -C app run                          # 3 单
+make -C app run ARGS="--orders 2 --payment-failures 2"   # 观察 retry
+make -C app dry-run                      # 只校验配置
+make -C app test                         # 端到端测试
+```
+
+覆盖声明式 `@Service/@rpc`、依赖感知生命周期、EventBus 门面、自定义拦截器、
+`ServiceProxy` 的 retry/timeout/circuit-breaker、`ConfigLoader` 优先级与
+Metrics/Tracing。完整的代码地图、配置说明和 DX 评分卡见
+[app/README.md](app/README.md)。
 
 ### 下一步
 

@@ -58,6 +58,15 @@ PYTHONPATH=.:src:third_party/pysomeip/src python -m examples.<name>.<module>
 make -C examples help
 ```
 
+## 应用案例（`app/`）
+
+TinyMart 订单流程（`app/services/`）把框架当应用 SDK 使用：
+`app/common/runtime.py` 负责组合 `Container`/`LifecycleManager`/`EventBus`/
+`ServiceProxy`/拦截器；`app/main.py` 是 CLI（`python -m app.main`）。
+`app/common/invoker.py` 是框架缺失的进程内 `ServiceInvoker` 适配层。
+端到端测试在 `tests/integration/test_app_order_flow.py`；
+DX 评估与已知缺口见 `app/README.md`。
+
 ## 设计文档
 
 `design/00-revision-summary.md` … `design/10-control-plane-governance.md`、

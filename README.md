@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、错误分层 + `Method.idempotent` ✅、配置 schema 扩展 ✅；SD 全量发现、实例复用、取消/补偿契约待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、错误分层 + `Method.idempotent` ✅、配置 schema + `eventbus` 段 ✅；SD 全量发现、实例复用、事件-topic 自动绑定、取消/补偿契约待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 
@@ -117,6 +117,25 @@ tinySOA 提供三种事件总线，**换协议栈只需换一个实现**，上�
 | `InMemoryEventBus` | `LOCAL` | 单进程、开发调试、单元测试 | 无 |
 | `BrokerEventBus`（`TCPEventBus` = + `TCPMessageStream`） + `TCPEventBusBroker` | `BROKER` | 多进程、跨机器（中心 broker） | 无 |
 | `SomeIPEventBus` | `PEER` | 车载/嵌入式 SOME/IP 协议（SD 发现，无中心） | pysomeip（`third_party/`） |
+
+配置驱动方式（推荐）：
+
+```yaml
+eventbus:
+  kind: tcp
+  options: {host: 127.0.0.1, port: 8765}
+  bindings: []        # SOME/IP 需要 topic -> service/instance/eventgroup/event id
+```
+
+```python
+from tinysoa.config import ConfigLoader, create_event_bus_from_config
+
+config = ConfigLoader().load(file_path="path/to/app.yaml")
+bus = create_event_bus_from_config(config)   # 按 config.eventbus.kind 选择实现
+```
+
+环境变量支持 `TINYSOA_EVENTBUS_KIND`、`TINYSOA_EVENTBUS_OPTIONS__PORT`、
+`TINYSOA_EVENTBUS_BINDINGS`（JSON list）。
 
 以最简的 `InMemoryEventBus` 为例：
 
@@ -458,7 +477,8 @@ make -C examples topologies
 - **横切**：拦截器/插件（日志、指标、追踪、Auth）、Retry/Timeout/CircuitBreaker
 - **失败语义**：`BusinessError` / `UnavailableError` / `DecodeError` / `RemoteError`、
   `Method.idempotent`；业务拒绝不重试、不计熔断
-- **配置与观测**：`ConfigLoader` / schema、事件总线工厂、Metrics/Tracing
+- **配置与观测**：`ConfigLoader` / schema（含 `eventbus` 段）、
+  `create_event_bus_from_config`、Metrics/Tracing
 
 策略使用示例：
 ```python

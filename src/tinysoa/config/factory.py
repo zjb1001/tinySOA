@@ -8,6 +8,7 @@ from tinysoa.eventbus.memory import InMemoryEventBus
 from tinysoa.eventbus.tcp import TCPEventBus
 
 from .bindings import EventBusConfig, EventBusKind
+from .schema import Config
 
 _SOMEIP_MAX_ID = 0xFFFF
 
@@ -77,3 +78,8 @@ def _create_someip_bus(config: EventBusConfig) -> ManagedEventBus:
         ),
         is_publisher=config.option_bool("is_publisher", True),
     )
+
+
+def create_event_bus_from_config(config: Config) -> ManagedEventBus:
+    """Build the event bus selected by ``Config.eventbus``."""
+    return create_event_bus(config.eventbus.to_event_bus_config())

@@ -27,13 +27,17 @@ codec:
 registry:
   cleanup_interval_s: 60
   heartbeat_timeout_s: 10
+eventbus:
+  kind: inmemory          # inmemory | tcp | someip
+  options: {}
+  bindings: []            # topic -> transport identity
 logging:
   level: info
   format: json
 ```
 
 > **实现状态 (2026-12)**：`service` / `network` / `client` / `interceptors` /
-> `codec` / `registry` 六段已在 `tinysoa.config.schema` 落地，并与已有的
+> `codec` / `registry` / `eventbus` 已在 `tinysoa.config.schema` 落地，并与已有的
 > `services` / `runtime` / `logging` / `observability` 并存。落地细节：
 > - 环境变量实际前缀是 `TINYSOA_`（本文档目标写法为 `TINY_SOA_`），校验错误类型是
 >   `ValidationError`（目标为 `ConfigurationError`）。
@@ -43,6 +47,21 @@ logging:
 > - `client.timeout_ms` 单位是毫秒；`interceptors` 与 `service` 仅支持文件/override
 >   来源；列表型配置在合并时整体替换，不做逐项合并。
 > - 版本管理、灰度与热更新仍属于 Phase 3。
+
+### 2.1 EventBus 配置
+
+`eventbus` 描述“用哪种总线、端点参数、topic 到传输身份的绑定”：
+
+- `kind`：`inmemory` / `tcp` / `someip`；
+- `options`：端点参数（host/port、connect/publish 选项等）；
+- `bindings`：`topic` → SOME/IP service/instance/eventgroup/event id（SOME/IP 必填）；
+- 文件/环境/override 均可提供；环境变量使用
+  `TINYSOA_EVENTBUS_KIND`、`TINYSOA_EVENTBUS_OPTIONS__<NAME>`、
+  `TINYSOA_EVENTBUS_BINDINGS`（JSON list）；
+- `eventbus.to_event_bus_config()` 或 `create_event_bus_from_config(config)`
+  把配置段转成 `EventBusConfig` / 具体总线。
+
+应用层只写 topic；topic 与协议身份的自动绑定仍属于后续增量。
 
 ## 3. 来源与优先级
 

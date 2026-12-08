@@ -84,6 +84,7 @@ class ConfigLoader:
             "client": {},
             "codec": {},
             "registry": {},
+            "eventbus": {},
             "custom": {},
         }
 
@@ -101,12 +102,69 @@ class ConfigLoader:
             section = parts[0]
             field = "_".join(parts[1:])
 
-            if section in config_data:
+            if section == "eventbus":
+                self._apply_eventbus_env(config_data["eventbus"], field, value)
+            elif section in config_data:
                 config_data[section][field] = self._parse_env_value(
                     section, field, value
                 )
 
         return config_data
+
+    #: EventBus options that must be parsed as integers, not booleans.
+    _EVENTBUS_INT_OPTIONS = frozenset({"port", "publisher_port"})
+
+    def _apply_eventbus_env(
+        self, target: Dict[str, Any], field: str, value: str
+    ) -> None:
+        """Apply one ``TINYSOA_EVENTBUS_*`` variable to the eventbus section.
+
+        ``OPTIONS__HOST`` maps to ``options.host``; ``BINDINGS`` is a JSON list.
+        """
+        if field == "bindings":
+            try:
+                bindings = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValidationError(
+                    "TINYSOA_EVENTBUS_BINDINGS must be a JSON list"
+                ) from exc
+            if not isinstance(bindings, list):
+                raise ValidationError("TINYSOA_EVENTBUS_BINDINGS must be a JSON list")
+            target["bindings"] = bindings
+            return
+
+        if field.startswith("options__"):
+            option = field[len("options__") :]
+            if not option:
+                raise ValidationError(
+                    "TINYSOA_EVENTBUS_OPTIONS__<NAME> requires a name"
+                )
+            options = target.setdefault("options", {})
+            if option in self._EVENTBUS_INT_OPTIONS:
+                try:
+                    options[option] = int(value, 0)
+                except ValueError as exc:
+                    raise ValidationError(
+                        f"Environment variable for eventbus.options.{option} "
+                        f"must be an integer, got {value!r}"
+                    ) from exc
+            elif option == "is_publisher":
+                parsed = self._parse_value(value)
+                if not isinstance(parsed, bool):
+                    raise ValidationError(
+                        "Environment variable for eventbus.options.is_publisher "
+                        "must be a boolean"
+                    )
+                options[option] = parsed
+            else:
+                options[option] = self._parse_value(value)
+            return
+
+        if field == "kind":
+            target["kind"] = value.lower()
+            return
+
+        raise ValidationError(f"Unsupported eventbus environment field: {field!r}")
 
     def _parse_env_value(self, section: str, field: str, value: str) -> Any:
         """Parse an env value, coercing known numeric fields to ints."""

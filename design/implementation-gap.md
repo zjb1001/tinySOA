@@ -6,11 +6,13 @@
 
 ## 0. 近期进展 (2026-11 / 2026-12)
 
-- **app 案例验证（2026-12）**：TinyMart 应用案例（本地分支 `feature/app-case`，未推送）
-  反推的开发者体验缺口归并到 §2.10；只补验收标准与收敛路径，不新增设计文档。
+- **app 案例验证（2026-12）**：TinyMart 应用案例已合并（PR #10），反推的开发者体验
+  缺口归并到 §2.10；只补验收标准与收敛路径，不新增设计文档。
 - **本地执行路径（2026-12）**：`LocalServiceRegistry` / `LocalServiceInvoker` /
-  `ServiceProxy.for_local` 已在 `feature/local-execution` 落地；单进程应用与测试不再
-  需要自写 invoker。远程 invoker 未改动。
+  `ServiceProxy.for_local` 已合并（PR #7）；单进程应用与测试不再需要自写 invoker。
+  远程 invoker 未改动。
+- **声明式批量启停（2026-12）**：新增 `start_services` / `stop_services`，按依赖顺序
+  运行 `on_start/on_stop`、失败回滚；实例复用语义仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -123,8 +125,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `Container` | ✅ | 设计中的 `ServiceRegistry` 描述的是分布式注册表 | Phase 2: Container → 本地视图；SD 集成 → 分布式发现 |
-| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | 设计中是 InternalEventBus 驱动；声明式实例 hooks 未纳入批量启停 | Phase 2: 保留 Hook 机制，补齐声明式 runtime 适配（见 §2.10） |
-| 声明式运行时作用域 | ⚠️ 类级元数据持有 instance/status/lock/transport | 多 runtime/测试隔离受限；`stop` 后 instance 保留；批量启停不跑 `on_start` | Phase 2: 按 [04-lifecycle](04-lifecycle.md) 与 [03-api-design](03-api-design.md) §3 收敛（定义/运行时分离、loop-safe 锁） |
+| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | `astart_all` 仍不跑声明式 hooks；已提供 `start_services/stop_services` 批量入口 | Phase 2: 保留 Hook 机制；后续可将批量入口下沉到 manager |
+| 声明式运行时作用域 | ⚠️ 类级元数据持有 instance/status/transport | loop-safe 锁、`reset()`、批量 `start_services/stop_services` 已落地；instance 复用与定义/运行时分离待做 | Phase 2: 按 [04-lifecycle](04-lifecycle.md) 与 [03-api-design](03-api-design.md) §3 继续收敛 |
 | `DependencyResolver` | ✅ `startup_order` / `startup_layers` / `shutdown_order` + 环检测 + strict 缺失依赖校验 | 远程依赖等待（SD 事件驱动）未接入 | Phase 3 |
 | `HealthChecker` | ✅ ABC + DefaultHealthChecker | 设计中有更丰富的健康探针 | Phase 2 扩展 |
 
@@ -169,6 +171,7 @@
 | `Method.idempotent` / 错误分层 | ❌ | `Method` 无幂等字段；`RetryError` 包一切；TimeoutError 在 policies | Phase 2: 按 [03-api-design](03-api-design.md) §6 + [05-interceptors-plugins](05-interceptors-plugins.md) §2.4 收敛 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
 | `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
+| `start_services` / `stop_services` | ✅ 依赖序 + hooks + 失败回滚；loop-safe 锁 + `reset()` | 实例复用与定义/运行时分离待做 | Phase 2 |
 | `ServiceProxy` | ✅ 组合 `ServiceInvoker` + `InterceptorChain` + Retry/Timeout/CircuitBreaker | 无负载均衡/多实例故障转移 | Phase 3 |
 | `CallContext` / `ContextManager` | ❌ | — | Phase 2 |
 
@@ -221,7 +224,7 @@
 | 缺口 | 现有设计依据 | 当前差距 | 收敛 / 验收 |
 |---|---|---|---|
 | 本地执行与客户端工厂 | [03](03-api-design.md) §4；[02](02-core-components.md) §4.4 | ✅ 基础路径已实现（`feature/local-execution`） | 已满足：单进程不写 invoker 即可用 `ServiceProxy`；非 RUNNING 快速失败；多实例/LB 不在本增量 |
-| 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | 类级 instance/status/lock；批量启停不跑 `on_start`；测试需固定 loop | Phase 2：多 runtime/多循环隔离；`start_all` 按依赖跑 hooks；锁不再类级 |
+| 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | loop-safe 锁、`reset()`、批量 `start_services/stop_services` 已落地；类级 instance/status 与实例复用待做 | Phase 2：定义/运行时分离；stop 后实例复用语义；测试已可用默认 function loop |
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `RetryError` 包一切；无 `BusinessError`/`idempotent`；超时取消可绕过补偿 | Phase 2：错误分层、幂等判定、取消契约；指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
 | EventBus 配置 | [06](06-configuration.md) §2 | 无 `eventbus` 段；嵌套 custom env 不可映射；`0/1` 与缺失文件行为未明 | Phase 2/3：schema 增 `eventbus`；嵌套 env/JSON/list 规则；整数按 schema 解析；缺失文件报错 |
@@ -248,7 +251,7 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
   ✅ 本地执行 + ServiceProxy.for_local (2026-12)；独立 client factory/LB 待后续
-  → 声明式运行时作用域 + 批量 hooks（04）
+  🟡 声明式 loop-safe 锁/reset/批量启停已落地；实例复用/作用域分离待做（04）
   → 失败/取消/幂等模型（03 §6 / 05 §2.4）
   → SOME/IP SD 集成 → 分布式服务发现
   ✅ Config schema 扩展 → 匹配设计 YAML 结构 (2026-12)

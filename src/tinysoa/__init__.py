@@ -12,6 +12,8 @@ from .declarative import (
     eventgroup,
     rpc,
     service,
+    start_services,
+    stop_services,
 )
 
 __all__ = [
@@ -22,4 +24,6 @@ __all__ = [
     "eventgroup",
     "rpc",
     "service",
+    "start_services",
+    "stop_services",
 ]

@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` ✅、配置 schema 扩展 ✅；SD 全量发现、批量启停 hooks/实例复用待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、配置 schema 扩展 ✅；SD 全量发现、实例复用待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 
@@ -310,6 +310,22 @@ await CalcService.stop()                        # on_stop + STOPPED
 await CalcService.reset()                       # 清理运行时（要求非 RUNNING）
 ```
 
+批量启停用 `start_services` / `stop_services`，按依赖拓扑序运行 `on_start` / `on_stop`：
+
+```python
+from tinysoa import start_services, stop_services
+
+await start_services(
+    [CalcService, DashboardService],
+    container,
+    lifecycle=manager,          # 可选；默认用 container 建一个 manager
+    instances={0x1234: calc},   # 可选；未提供的服务由 start() 构造实例
+)
+await stop_services([CalcService, DashboardService], lifecycle=manager)
+```
+
+启动失败会按已启动反序回滚；`stop_services` 会尝试停止所有服务后再抛出第一个错误。
+
 传入 `lifecycle=LifecycleManager(container, ...)` 时，`start/stop` 会复用其依赖门禁、
 hooks 与 `SERVICE_READY` / `SERVICE_STOPPED` 控制面事件；只传 `container` 时使用默认
 manager。`stop()` 后可用 `reset()` 清理 instance / lifecycle / bind / transport /
@@ -317,13 +333,14 @@ deferred cleanup；`reset()` 不改变 FSM 状态（`TERMINATED` 仍是终态）
 按事件循环创建，同一个 `@Service` 类可以在多个 runtime/测试循环中使用。
 
 当前范围：`@Service` / `@rpc`、`service_descriptor()`、`service_metadata()`、
-`register()`、`start()` / `stop()`、`reset()`；批量 `start_all/stop_all` 的声明式
-hooks 与实例复用语义待补。`eventgroup` 与 `start(bind=SomeIPBind(...))` 传输绑定
+`register()`、`start()` / `stop()`、`reset()`、批量 `start_services/stop_services`；
+实例复用语义待补。`eventgroup` 与 `start(bind=SomeIPBind(...))` 传输绑定
 已在 2026-12 落地（publisher / subscriber），详见
 [examples/someip_declarative_eventgroup/](examples/someip_declarative_eventgroup/)。
 完整测试见 [tests/unit/test_declarative_service.py](tests/unit/test_declarative_service.py)、
-[tests/unit/test_declarative_eventgroup.py](tests/unit/test_declarative_eventgroup.py)
-与 [tests/unit/test_declarative_lifecycle.py](tests/unit/test_declarative_lifecycle.py)。
+[tests/unit/test_declarative_eventgroup.py](tests/unit/test_declarative_eventgroup.py)、
+[tests/unit/test_declarative_lifecycle.py](tests/unit/test_declarative_lifecycle.py)
+与 [tests/unit/test_declarative_batch_lifecycle.py](tests/unit/test_declarative_batch_lifecycle.py)。
 
 ### 完整可运行示例
 
@@ -362,6 +379,7 @@ Metrics/Tracing。完整的代码地图、配置说明和 DX 评分卡见
 
 - 看 [tests/unit/test_local_execution.py](tests/unit/test_local_execution.py) 了解**本地执行路径**
 - 看 [tests/unit/test_declarative_lifecycle.py](tests/unit/test_declarative_lifecycle.py) 了解**声明式 loop-safe 锁与 reset()**
+- 看 [tests/unit/test_declarative_batch_lifecycle.py](tests/unit/test_declarative_batch_lifecycle.py) 了解**批量 start_services/stop_services**
 - 看 [examples/local_dependency_events/](examples/local_dependency_events/) 了解**依赖事件 + 控制面**
 - 看 [src/tinysoa/runtime/health_monitor.py](src/tinysoa/runtime/health_monitor.py) 与
   [tests/unit/test_health_monitor.py](tests/unit/test_health_monitor.py) 了解**健康事实**
@@ -398,7 +416,8 @@ make -C examples topologies
 - **本地执行**：`LocalServiceRegistry` / `LocalServiceInvoker`、`ServiceProxy.for_local`，
   单进程与测试无需自写 invoker
 - **声明式生命周期**：`@Service` 类级描述符 + 按事件循环的 loop-safe 锁、`stop()` 后
-  `reset()` 清理运行时；批量启停 hooks/实例复用待补
+  `reset()` 清理运行时、批量 `start_services/stop_services`（依赖序 + hooks + 回滚）；
+  实例复用语义待补
 - **控制面**：`InternalEventDispatcher` 强类型事实、`DependencyCoordinator` 快照+事件等待、
   `HealthMonitor` 健康事实（`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
 - **事件总线**：`InMemoryEventBus`（LOCAL）、TCP broker（BROKER）、`SomeIPEventBus`（PEER）；

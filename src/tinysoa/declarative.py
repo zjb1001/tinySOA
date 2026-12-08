@@ -1074,6 +1074,144 @@ async def _reset(cls: type) -> ServiceModel:
             metadata.lock_owner = None
 
 
+async def start_services(
+    classes: Iterable[type],
+    container: Container,
+    *,
+    instances: Optional[Mapping[int, Any]] = None,
+    lifecycle: Optional[LifecycleManager] = None,
+) -> List[ServiceModel]:
+    """Start declarative services in dependency order, running ``on_start``.
+
+    The helper registers all descriptors first, then walks
+    ``LifecycleManager.dependency_resolver.startup_order()``.  Services already
+    RUNNING are skipped.  On failure, already-started services are stopped in
+    reverse order before the exception is re-raised.
+
+    ``instances`` maps service id to the implementation instance; omitted ids
+    let ``start()`` construct one.  Non-declarative services in the container
+    are ignored, but must already be RUNNING if a declarative service depends
+    on them.
+    """
+    class_list: List[Any] = list(classes)
+    if not class_list:
+        return []
+
+    by_id: Dict[int, Any] = {}
+    for cls in class_list:
+        descriptor = _metadata(cls).service
+        if descriptor.id in by_id:
+            raise DuplicateError(
+                f"duplicate declarative service id {descriptor.id:#06x}"
+            )
+        by_id[descriptor.id] = cls
+
+    provided = dict(instances or {})
+    unknown = set(provided) - set(by_id)
+    if unknown:
+        raise ValidationError(
+            "instances contains ids not present in classes: "
+            + ", ".join(f"{service_id:#06x}" for service_id in sorted(unknown))
+        )
+
+    manager = lifecycle or LifecycleManager(container)
+    if manager.container is not container:
+        raise ValidationError("lifecycle.container must be the supplied container")
+
+    for cls in class_list:
+        cls.register(container)
+
+    started: List[Any] = []
+    try:
+        for service_id in manager.dependency_resolver.startup_order():
+            cls = by_id.get(service_id)
+            if cls is None:
+                continue
+            if cls.service_descriptor().status is ServiceStatus.RUNNING:
+                continue
+            await cls.start(
+                instance=provided.get(service_id),
+                lifecycle=manager,
+            )
+            started.append(cls)
+    except BaseException:
+        for cls in reversed(started):
+            with suppress(Exception):
+                await cls.stop(lifecycle=manager)
+        raise
+
+    return [
+        by_id[service_id].service_descriptor()
+        for service_id in manager.dependency_resolver.startup_order()
+        if service_id in by_id
+    ]
+
+
+async def stop_services(
+    classes: Iterable[type],
+    *,
+    lifecycle: Optional[LifecycleManager] = None,
+) -> List[ServiceModel]:
+    """Stop declarative services in reverse dependency order, running ``on_stop``.
+
+    Without ``lifecycle``, the manager recorded by the services' ``start()`` is
+    used.  All requested services are attempted; the first error is re-raised
+    after the rest have been stopped.
+    """
+    class_list: List[Any] = list(classes)
+    if not class_list:
+        return []
+
+    by_id: Dict[int, Any] = {}
+    for cls in class_list:
+        descriptor = _metadata(cls).service
+        if descriptor.id in by_id:
+            raise DuplicateError(
+                f"duplicate declarative service id {descriptor.id:#06x}"
+            )
+        by_id[descriptor.id] = cls
+
+    manager = lifecycle
+    if manager is None:
+        for cls in class_list:
+            candidate = _metadata(cls).lifecycle
+            if candidate is None:
+                raise StateError(
+                    f"service {cls.__name__} has no lifecycle manager; "
+                    "pass lifecycle= explicitly"
+                )
+            if manager is None:
+                manager = candidate
+            elif candidate is not manager:
+                raise ValidationError(
+                    "declarative services were started with different "
+                    "lifecycle managers"
+                )
+    assert manager is not None
+
+    errors: List[BaseException] = []
+    for service_id in manager.dependency_resolver.shutdown_order():
+        cls = by_id.get(service_id)
+        if cls is None:
+            continue
+        try:
+            await cls.stop(lifecycle=manager)
+        except BaseException as exc:
+            errors.append(exc)
+
+    if errors:
+        first = errors[0]
+        if len(errors) > 1:
+            raise first from errors[1]
+        raise first
+
+    return [
+        by_id[service_id].service_descriptor()
+        for service_id in manager.dependency_resolver.shutdown_order()
+        if service_id in by_id
+    ]
+
+
 def service(
     *,
     service_id: int,
@@ -1178,4 +1316,6 @@ __all__ = [
     "eventgroup",
     "rpc",
     "service",
+    "start_services",
+    "stop_services",
 ]

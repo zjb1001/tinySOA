@@ -26,6 +26,9 @@ make -C app dry-run
 # 跑案例测试
 make -C app test
 
+# 配置切换 InMemory -> TCP broker（app 自动启停 broker）
+make -C app test-bus-switch
+
 # 本地快速验收：lint + test + 一次运行
 make -C app validate
 
@@ -65,6 +68,7 @@ audit         : 12 line(s)
 |---|---|---|
 | `main.py` | CLI、场景执行、汇总输出 | `ConfigLoader`、`asyncio.run` |
 | `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`start_services`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`LocalServiceRegistry`、`ServiceProxy.for_local` |
+| `common/broker.py` | 配置驱动启动内置 TCP broker（仅验证用） | `TCPEventBusBroker` |
 | `common/interceptors.py` | 自定义 `AuditInterceptor` + 按配置建链 | `Interceptor`、`MetricsInterceptor`、`TracingInterceptor`、`LoggingInterceptor` |
 | `common/settings.py` | 类型化 `Config.custom`、总线工厂参数 | `EventBusConfig`、`TopicBinding` |
 | `services/inventory.py` | 库存预留/释放，业务拒绝返回结果 | `@Service`、`@rpc` |
@@ -72,18 +76,20 @@ audit         : 12 line(s)
 | `services/orders.py` | 订单编排 + 补偿 + 发事件 | `ServiceProxy`、`ServiceDependency`、EventBus 门面 |
 | `services/notification.py` | 纯事件订阅者 | `bus.subscriber()` 门面 |
 | `client/order_client.py` | 客户端代理 | `ServiceProxy`、`ServiceProxyConfig` |
-| `config/app.json` | 配置样例 | `Config` schema + `custom` |
+| `config/app.json` | 默认配置（InMemory） | `Config` schema + `custom` |
+| `config/app.tcp.json` | TCP broker 配置样例（app 自动启 broker） | `custom.eventbus` |
+| `scripts/test_bus_switch.sh` | 配置切换 InMemory -> TCP 的 bash 验证 | app CLI + broker |
 | [../tests/integration/test_app_order_flow.py](../tests/integration/test_app_order_flow.py) | 19 个端到端测试 | pytest / pytest-asyncio |
 
 规模（含 docstring 与注释）：
 
 ```text
-app/ Python 代码       15 个文件 / 1589 行
+app/ Python 代码       16 个文件 / 1667 行
   ├─ 业务服务 4 个     457 行
-  ├─ 运行时组合        411 行
-  ├─ CLI + 配置/工具   约 721 行
+  ├─ 运行时组合        488 行（含 53 行 broker 验证 helper）
+  ├─ CLI + 配置/工具   约 722 行
   └─ 进程内 invoker    0 行（已改用框架 LocalServiceInvoker）
-案例测试               534 行
+案例测试               571 行（integration 534 + config 37）
 ```
 
 ## 代码地图：五步走
@@ -177,7 +183,7 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 | `interceptors[]` | 拦截器类型与 priority | 支持 `audit` / `logging` / `metrics` / `tracing` |
 | `custom.catalog` | SKU 价格与库存 | 应用侧校验 |
 | `custom.payment` | 故障注入 | `fail_first_attempts` / `latency_ms` / `timeout_ms`（可选；默认由 `client.timeout_ms` 与 retries 推导内层超时） |
-| `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP） |
+| `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP）；`auto_start_broker` 仅验证用 |
 
 **嵌套 custom 键不能由环境变量覆盖**：`ConfigLoader` 把 `TINYSOA_CUSTOM_*` 映射为
 扁平的 `custom.<key>`，无法表达 `custom.payment.*` / `custom.eventbus.*`。应用为保持
@@ -185,23 +191,29 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 CLI 参数设置这些项。`0`/`1` 会被 `ConfigLoader` 先解析成布尔值，同样只影响扁平
 custom 键。这些行为都来自框架现状（见摩擦点 5/6）。
 
-切换传输只改配置，不改业务代码：
+切换传输只改配置，业务服务代码不变：
 
 ```bash
 # InMemory（默认，单进程）
-.venv/bin/python -m app.main --bus inmemory
+make -C app run
 
-# TCP broker：需要先有一个 TCPEventBusBroker 在 127.0.0.1:8765
-.venv/bin/python -m app.main --bus tcp
+# TCP broker：app 读取 app.tcp.json，自己启动/停止 broker（仅验证用）
+make -C app test-bus-switch
+.venv/bin/python -m app.main --config app/config/app.tcp.json --orders 2
 
 # SOME/IP：需要 custom.eventbus.bindings（service/instance/eventgroup/event id）
 # 以及多进程对端；本案例只验证工厂选择，不内置 SD 对端。
 ```
 
+`app/config/app.tcp.json` 与 `app/config/app.json` 只差 `custom.eventbus`：
+`kind=tcp`、`options`、`auto_start_broker=true`。broker 由 app 侧验证 helper 启停，
+生产环境应使用外部 `TCPEventBusBroker`。
+
 ## 测试
 
 ```bash
 make -C app test
+make -C app test-bus-switch
 bash .claude/scripts/test_gate.sh --paths tests/integration/test_app_order_flow.py
 bash .claude/scripts/test_gate.sh --integration
 ```
@@ -243,7 +255,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 观测 | 3/5 | metrics/tracing 拦截器开箱即用 | 无 exporter；trace 不跨本地 proxy 自动传播 |
 | 测试友好 | 3/5 | `ServiceProxy` + 拦截器可直接测；本地 invoker 已内置 | 声明式描述符仍是类级全局 |
 | 文档一致性 | 2/5 | design/ 提供目标形态 | 多处示例 API 与当前实现不一致 |
-| **总体** | **3.7/5** | 业务代码约 460 行 | 胶水/适配约 410 行（runtime）；其余为 CLI/配置/工具 |
+| **总体** | **3.7/5** | 业务代码约 460 行 | 胶水/适配约 490 行（runtime + broker 验证 helper）；其余为 CLI/配置/工具 |
 
 **框架改动需求：0。** app 只使用公共 API；本地执行等框架能力由框架分支提供，
 本期没有在 app 侧修改 `src/tinysoa/`。
@@ -271,9 +283,10 @@ bash .claude/scripts/test_gate.sh --integration
 
 ## 已知限制
 
-- 单进程案例；TCP/SOME/IP 只验证“配置 → 工厂选择”，不内置 broker/SD 对端。
+- 单进程案例；TCP broker 由 app 验证 helper 启停；SOME/IP 只验证“配置 → 工厂选择”，
+  不内置 SD 对端。
 - `--bus tcp` 在无 broker 时 2 秒内失败（应用侧 `wait_for`）；框架的 TCP
-  `open()` 本身没有连接超时。
+  `open()` 本身没有连接超时。`app.tcp.json` 的 `auto_start_broker` 仅验证用。
 - 库存与支付是内存实现；重启不持久化。
 - 订单外层调用不是幂等的，因此外层 `ServiceProxy` 固定 `max_attempts=1`；
   支付 `charge` 也只重试显式瞬时错误，不重试 timeout。生产环境应先做幂等键。

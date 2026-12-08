@@ -1,0 +1,48 @@
+{
+  "runtime": {
+    "thread_pool_size": 4,
+    "enable_health_check": true,
+    "health_check_interval": 30.0,
+    "graceful_shutdown_timeout": 5.0
+  },
+  "logging": {
+    "level": "info",
+    "format": "%(asctime)s | %(name)s | %(levelname)s | %(message)s",
+    "output": "stdout"
+  },
+  "observability": {
+    "enable_metrics": true,
+    "enable_tracing": true,
+    "metrics_port": 9090,
+    "tracing_endpoint": "http://127.0.0.1:4318"
+  },
+  "client": {
+    "timeout_ms": 500,
+    "retries": 2,
+    "lb_policy": "round_robin"
+  },
+  "interceptors": [
+    {"type": "audit"},
+    {"type": "logging", "priority": 10},
+    {"type": "tracing", "priority": 15},
+    {"type": "metrics", "priority": 20}
+  ],
+  "custom": {
+    "catalog": {
+      "SKU-COFFEE": {"price_cents": 1299, "stock": 5},
+      "SKU-TEA": {"price_cents": 899, "stock": 2}
+    },
+    "payment": {
+      "fail_first_attempts": 0,
+      "latency_ms": 0
+    },
+    "eventbus": {
+      "kind": "tcp",
+      "auto_start_broker": true,
+      "options": {
+        "host": "127.0.0.1",
+        "port": 18765
+      }
+    }
+  }
+}

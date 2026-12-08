@@ -392,7 +392,12 @@ make -C app run                          # 3 单
 make -C app run ARGS="--orders 2 --payment-failures 2"   # 观察 retry
 make -C app dry-run                      # 只校验配置
 make -C app test                         # 端到端测试
+make -C app test-bus-switch              # 只改配置切到 TCP broker
 ```
+
+`app/config/app.tcp.json` 只修改 `custom.eventbus`（`kind=tcp` +
+`auto_start_broker=true`），业务服务代码不变；app 会自行启停验证用 broker，
+并断言 InMemory 与 TCP broker 的业务结果一致。
 
 覆盖声明式 `@Service/@rpc`、依赖感知生命周期、EventBus 门面、自定义拦截器、
 `ServiceProxy` 的 retry/timeout/circuit-breaker、`ConfigLoader` 优先级与

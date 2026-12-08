@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
@@ -166,3 +167,18 @@ def test_registry_import_is_acyclic() -> None:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "src")
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+def test_spi_sources_do_not_import_obs() -> None:
+    """Guard one-directional layering at the source level."""
+    for path in (ROOT / "src/tinysoa/spi").glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                modules = [] if node.module is None else [node.module]
+            elif isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            else:
+                continue
+            for module in modules:
+                assert not module.startswith("tinysoa.obs"), f"{path} imports {module}"

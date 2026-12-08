@@ -181,15 +181,15 @@ await bus.publish(EventMessage(
 拦截器按 **优先级**（数字越小越先执行）形成责任链，在业务逻辑前后插入日志、指标、追踪等：
 
 ```python
-from tinysoa.spi.interceptor import (
-    InterceptorChain, InvocationContext,
+from tinysoa.obs.interceptors import (
     LoggingInterceptor, MetricsInterceptor, TracingInterceptor,
 )
+from tinysoa.spi.interceptor import InterceptorChain, InvocationContext
 
-chain = InterceptorChain(terminal=your_business_logic)
-chain.add_interceptor(TracingInterceptor())   # 优先级 1：注入 trace_id
-chain.add_interceptor(MetricsInterceptor())   # 优先级 5：记录耗时
+chain = InterceptorChain(your_business_logic)
 chain.add_interceptor(LoggingInterceptor())   # 优先级 10：打印入参/出参
+chain.add_interceptor(TracingInterceptor())   # 优先级 15：注入 trace_id
+chain.add_interceptor(MetricsInterceptor())   # 优先级 20：记录耗时
 ```
 
 自定义拦截器只需实现 `intercept(ctx, next_invoker)` ——在 `next_invoker()` 前后插入自己的逻辑。

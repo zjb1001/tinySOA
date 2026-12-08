@@ -45,6 +45,12 @@
   数据面/控制面、事实/命令、事件词汇即能力边界（见 ADR-006）。
 - **公共包门面修复**：`tinysoa.runtime` / `tinysoa.api` / `tinysoa.core` 可直接
   导入文档中的名字；`tinysoa.spi` / `tinysoa.obs` 改用惰性导出避免循环导入。
+- **开发者体验缺口立项（2026-12）**：新增
+  [11-local-execution](11-local-execution.md)、
+  [12-declarative-lifecycle](12-declarative-lifecycle.md)、
+  [13-failure-model](13-failure-model.md) 三份提案，收敛 app 案例反推的本地调用、
+  声明式运行时作用域、错误/取消/幂等契约。事件-topic 绑定与 EventBus 配置
+  （14）、TCP 协议设计（15）待补。
 
 ---
 
@@ -118,7 +124,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `Container` | ✅ | 设计中的 `ServiceRegistry` 描述的是分布式注册表 | Phase 2: Container → 本地视图；SD 集成 → 分布式发现 |
-| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | 设计中是 InternalEventBus 驱动 | Phase 2: 保留 Hook 机制，增加 InternalEventBus 作为通知层 |
+| `LifecycleManager` | ✅ Hook 系统 + 依赖感知启停 (`start_all` / `stop_all` / `terminate_all`) | 设计中是 InternalEventBus 驱动；声明式实例 hooks 未纳入批量启停 | Phase 2: 保留 Hook 机制 + 声明式 runtime 适配（见 [12-declarative-lifecycle.md](12-declarative-lifecycle.md)） |
+| 声明式运行时状态 | ⚠️ `DeclarativeServiceMetadata` 类级持有 instance/status/lock/transport | 多 runtime 与测试隔离受限；stop 后 instance 保留；锁绑定事件循环 | Phase 2: 定义/运行时分离 + 批量 hooks（见 [12](12-declarative-lifecycle.md)） |
 | `DependencyResolver` | ✅ `startup_order` / `startup_layers` / `shutdown_order` + 环检测 + strict 缺失依赖校验 | 远程依赖等待（SD 事件驱动）未接入 | Phase 3 |
 | `HealthChecker` | ✅ ABC + DefaultHealthChecker | 设计中有更丰富的健康探针 | Phase 2 扩展 |
 
@@ -158,7 +165,11 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
-| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现 | Phase 2: 本地/EventBus 实现 |
+| `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` | 仅 SOME/IP 实现；单进程需自写适配 | Phase 2: 本地实现（见 [11-local-execution.md](11-local-execution.md)） |
+| `LocalServiceRegistry` / `LocalServiceInvoker` | ❌ | 无进程内 registry/invoker；`ServiceProxy` 无法直接用于单进程 | Phase 2: [11](11-local-execution.md) |
+| `ServiceProxyFactory` / `ServiceProxy.for_local` | ❌ | 构造需显式 `service + invoker + config`；无客户端工厂 | Phase 2: [11](11-local-execution.md) |
+| `Method.idempotent` / 失败分类 | ❌ | `Method` 无幂等字段；`RetryError` 包一切；TimeoutError 在 policies | Phase 2: [13-failure-model.md](13-failure-model.md) |
+| `BusinessError` / `UnavailableError` / `DecodeError` / `RemoteError` | ❌ | `core/errors.py` 只有 5 类基础错误 | Phase 2: [13](13-failure-model.md) |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
 | `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
 | `ServiceProxy` | ✅ 组合 `ServiceInvoker` + `InterceptorChain` + Retry/Timeout/CircuitBreaker | 无负载均衡/多实例故障转移 | Phase 3 |
@@ -202,6 +213,20 @@
 | `DependencyCoordinator` | ✅ 订阅先行 + 本地快照 + `timeout_s` 超时 | 运行期掉线监控未实现 | Phase 3: 长驻 HealthMonitor |
 | `HealthMonitor` | ✅ 常驻健康检查 + 状态迁移发布 `SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY` | 无 DEGRADED 发布；无远程实例健康 | Phase 3: 接入 degraded 策略 |
 
+### 2.10 开发者体验缺口（app 案例反推）
+
+> 来源：TinyMart 应用案例（本地分支 `feature/app-case`，暂未推送）的工程反推。
+> 这些不是“再加功能”，而是默认开发路径缺失的契约与验收标准。
+
+| 缺口 | 设计文档 | 目标阶段 | 验收锚点 |
+|---|---|---|---|
+| 本地 invoker / local registry / client factory | [11-local-execution.md](11-local-execution.md) | Phase 2 | 单进程应用不写 invoker 即可用 ServiceProxy |
+| 声明式定义/运行时分离、批量 hooks、loop-safe 锁 | [12-declarative-lifecycle.md](12-declarative-lifecycle.md) | Phase 2 | 多 runtime/多循环可用；`start_all` 跑 `on_start` |
+| 业务/基础设施错误分离、重试判定、取消/补偿、幂等 | [13-failure-model.md](13-failure-model.md) | Phase 2/3 | `BusinessError` 不重试；超时取消可补偿；`Method.idempotent` |
+| 事件-topic 绑定 + EventBus 配置段 | `14-event-topic-binding`（待写） | Phase 2/3 | `@Service(events=...)` 与 `bus.publisher(topic)` 有明确映射；`Config` 有 `eventbus` 段 |
+| TCP 协议设计：连接超时、重连、背压 | `15-tcp-protocol`（待写） | Phase 3 | 无 broker 时快速失败；connect timeout 可配置 |
+| 设计示例与实现对齐 | [08-best-practices.md](08-best-practices.md) 状态标注 | 持续 | 示例可运行，或明确标注“目标形态” |
+
 ---
 
 ## 3. 收敛路线图
@@ -221,6 +246,9 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ @Service 装饰器 → Container 的声明式封装 (2026-12)
   ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
+  → 本地执行路径 + 客户端工厂 (design/11)
+  → 声明式定义/运行时分离 + 批量 hooks (design/12)
+  → 失败/取消/幂等模型 (design/13)
   → SOME/IP SD 集成 → 分布式服务发现
   ✅ Config schema 扩展 → 匹配设计 YAML 结构 (2026-12)
   ✅ DependencyResolver → 拓扑排序 + 分层 + 环检测 (2026-11)
@@ -235,6 +263,8 @@ Phase 3 (v0.3 — 生产级)
   → ConfigVersion + CanaryConfigDeployment
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
+  → 事件-topic 绑定 + EventBus 配置段 (design/14)
+  → TCP 协议设计：连接超时/重连/背压 (design/15)
   → ConnectionManager / 连接池
 
 Phase 4 (v1.0 — 生态)
@@ -260,4 +290,9 @@ Phase 4 (v1.0 — 生态)
 | [08-best-practices](08-best-practices.md) | 项目结构、开发流程、代码示例 | 示例 API (@Service/@rpc/Proxy) 为设计目标而非当前可用 |
 | [09-internal-event-model](09-internal-event-model.md) | InternalEventBus、12 事件类型、事件驱动模式 | 契约 + 具体分发器 + Lifecycle/Dependency 接入已实现；SD/健康/配置发布者未接入；不引入 ABC (ADR-005) |
 | [10-control-plane-governance](10-control-plane-governance.md) | 数据面/控制面、事实/命令、治理边界 | 已文档化；SD/健康/配置发布者待接入 |
+| [11-local-execution](11-local-execution.md) | 本地 invoker、local registry、ServiceProxy 工厂 | 提案；Phase 2 |
+| [12-declarative-lifecycle](12-declarative-lifecycle.md) | 定义/运行时分离、批量启停、loop-safe 锁 | 提案；Phase 2 |
+| [13-failure-model](13-failure-model.md) | 错误层级、重试判定、熔断作用域、取消/补偿/幂等 | 提案；Phase 2/3 |
+| `14-event-topic-binding`（待写） | `@Service(events)` 与 bus topic 映射、EventBus 配置段 | Phase 2/3 |
+| `15-tcp-protocol`（待写） | TCP 连接超时、重连、背压、关闭语义 | Phase 3 |
 | [testing-framework](../TESTING.md) | 测试分层、pytest 配置、CI 形状 | 已移出 design/；unit/integration/examples/system 分层可运行，以 `make ci` 为准 |

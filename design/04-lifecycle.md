@@ -42,6 +42,9 @@ INIT → REGISTERED → STARTING → RUNNING ↔ DEGRADED → STOPPING → STOPP
 
 ## 2. 启动流程
 
+> 补充：声明式服务的定义/运行时作用域、批量启停与 loop-safe 锁见
+> [12-declarative-lifecycle.md](12-declarative-lifecycle.md)。
+
 1. **加载配置**：解析文件与环境变量，构建运行时配置。
 2. **初始化组件**：Registry、SD、拦截器、编解码器、日志、指标导出、内部事件总线。
 3. **绑定传输**：创建传输层端点（SOME/IP datagram 或 TCP）。

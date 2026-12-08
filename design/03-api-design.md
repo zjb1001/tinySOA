@@ -114,6 +114,10 @@ async def main():
 
 ## 4. 客户端代理（Client / Proxy）
 
+> 补充：本地执行路径与客户端工厂见
+> [11-local-execution.md](11-local-execution.md)；失败/取消/幂等模型见
+> [13-failure-model.md](13-failure-model.md)。
+
 代理负责：发现可用实例、选择端点、发起调用、处理重试与超时、上下文传播。`ServiceProxy` 构建在 EventBus 和 InterceptorChain 之上，提供统一的 RPC 调用接口。
 
 ### 4.1 完整的代理接口

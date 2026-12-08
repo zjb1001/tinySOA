@@ -27,6 +27,10 @@ codec:
 registry:
   cleanup_interval_s: 60
   heartbeat_timeout_s: 10
+eventbus:
+  kind: inmemory          # inmemory | tcp | someip
+  options: {}
+  bindings: []            # topic -> transport identity
 logging:
   level: info
   format: json
@@ -42,7 +46,23 @@ logging:
 >   元组，在后者是 semver 字符串。
 > - `client.timeout_ms` 单位是毫秒；`interceptors` 与 `service` 仅支持文件/override
 >   来源；列表型配置在合并时整体替换，不做逐项合并。
+> - `eventbus` 段尚未落地；目标形态、嵌套 env 与校验规则见
+>   [14-event-topic-binding.md](14-event-topic-binding.md)。
 > - 版本管理、灰度与热更新仍属于 Phase 3。
+
+### 2.1 EventBus 配置
+
+`eventbus` 将 `EventBusConfig` / `TopicBinding` 纳入标准配置：
+
+- `kind` 决定 InMemory/TCP/SOME/IP；`options` 解释端点参数（host/port、connect
+  timeout、reconnect、queue 等）；`bindings` 描述 topic → 传输身份。
+- 对 SOME/IP，binding 必须提供 `service_id`/`instance_id`/`eventgroup_id`/`event_id`；
+  对 InMemory/TCP 可忽略 transport identity。
+- publisher 与 subscriber 必须共用同一 binding 表；重复 topic、缺失 ID、非法 L4
+  在加载期报错。
+- `custom.eventbus` 作为迁移期兼容路径，标记 deprecated；新配置只写 `eventbus`。
+- 嵌套环境变量、JSON bindings、`0/1` 整数、缺失文件的规则见
+  [14-event-topic-binding.md](14-event-topic-binding.md) §3.3。
 
 ## 3. 来源与优先级
 

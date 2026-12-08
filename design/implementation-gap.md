@@ -145,7 +145,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器 | 设计中无 TCP 设计文档 | 新增 `design/10-tcp-protocol.md` |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器 | 无连接超时/重连/背压/心跳；关闭语义未定义 | Phase 3: [15-tcp-protocol.md](15-tcp-protocol.md) |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)
@@ -180,7 +180,7 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ConfigLoader` | ✅ 多源加载 + 深合并；新段 env 映射（`TINYSOA_*`） | 无版本/灰度/热更新 | Phase 3 |
-| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 设计中的版本管理与灰度未实现 | Phase 3 |
+| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 缺 `eventbus` 段；`custom` 嵌套 env 无映射；版本/灰度未实现 | Phase 2/3: `eventbus` 见 [14](14-event-topic-binding.md)；版本/灰度 Phase 3 |
 | `ConfigVersion` / `ConfigChange` | ❌ | — | Phase 3 |
 | `CanaryConfigDeployment` | ❌ | — | Phase 3 |
 | 配置热更新 | ⚠️ `reload()` 为桩代码 | — | Phase 3 |
@@ -223,8 +223,8 @@
 | 本地 invoker / local registry / client factory | [11-local-execution.md](11-local-execution.md) | Phase 2 | 单进程应用不写 invoker 即可用 ServiceProxy |
 | 声明式定义/运行时分离、批量 hooks、loop-safe 锁 | [12-declarative-lifecycle.md](12-declarative-lifecycle.md) | Phase 2 | 多 runtime/多循环可用；`start_all` 跑 `on_start` |
 | 业务/基础设施错误分离、重试判定、取消/补偿、幂等 | [13-failure-model.md](13-failure-model.md) | Phase 2/3 | `BusinessError` 不重试；超时取消可补偿；`Method.idempotent` |
-| 事件-topic 绑定 + EventBus 配置段 | `14-event-topic-binding`（待写） | Phase 2/3 | `@Service(events=...)` 与 `bus.publisher(topic)` 有明确映射；`Config` 有 `eventbus` 段 |
-| TCP 协议设计：连接超时、重连、背压 | `15-tcp-protocol`（待写） | Phase 3 | 无 broker 时快速失败；connect timeout 可配置 |
+| 事件-topic 绑定 + EventBus 配置段 | [14-event-topic-binding.md](14-event-topic-binding.md) | Phase 2/3 | `@Service(events=...)` 与 `bus.publisher(topic)` 有明确映射；`Config` 有 `eventbus` 段 |
+| TCP 协议设计：连接超时、重连、背压 | [15-tcp-protocol.md](15-tcp-protocol.md) | Phase 3 | 无 broker 时快速失败；connect timeout 可配置 |
 | 设计示例与实现对齐 | [08-best-practices.md](08-best-practices.md) 状态标注 | 持续 | 示例可运行，或明确标注“目标形态” |
 
 ---
@@ -293,6 +293,6 @@ Phase 4 (v1.0 — 生态)
 | [11-local-execution](11-local-execution.md) | 本地 invoker、local registry、ServiceProxy 工厂 | 提案；Phase 2 |
 | [12-declarative-lifecycle](12-declarative-lifecycle.md) | 定义/运行时分离、批量启停、loop-safe 锁 | 提案；Phase 2 |
 | [13-failure-model](13-failure-model.md) | 错误层级、重试判定、熔断作用域、取消/补偿/幂等 | 提案；Phase 2/3 |
-| `14-event-topic-binding`（待写） | `@Service(events)` 与 bus topic 映射、EventBus 配置段 | Phase 2/3 |
-| `15-tcp-protocol`（待写） | TCP 连接超时、重连、背压、关闭语义 | Phase 3 |
+| [14-event-topic-binding](14-event-topic-binding.md) | `@Service(events)` 与 bus topic 映射、EventBus 配置段 | 提案；Phase 2/3 |
+| [15-tcp-protocol](15-tcp-protocol.md) | TCP 连接超时、重连、背压、关闭语义 | 提案；Phase 3 |
 | [testing-framework](../TESTING.md) | 测试分层、pytest 配置、CI 形状 | 已移出 design/；unit/integration/examples/system 分层可运行，以 `make ci` 为准 |

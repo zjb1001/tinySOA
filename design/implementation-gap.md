@@ -15,8 +15,8 @@
   运行 `on_start/on_stop`、失败回滚；实例复用语义仍待做。
 - **失败/幂等第一步（2026-12）**：`core/errors.py` 新增 `BusinessError` /
   `UnavailableError` / `DecodeError` / `RemoteError`；`Method.idempotent` +
-  `@rpc(idempotent=...)`；`RetryPolicy` 不重试业务错误，`CircuitBreaker` 不计业务
-  错误。`RetryError` 完整语义与取消/补偿契约仍待做。
+  `@rpc(idempotent=...)`；`RetryPolicy` 不重试业务错误、不可重试异常原样抛出，
+  `RetryError` 仅用于可重试耗尽；`CircuitBreaker` 不计业务错误。取消/补偿契约仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -172,7 +172,7 @@
 | `ServiceRegistry` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2: SomeIPRegistry / TcpRegistry |
 | `ServiceInvoker` ABC | ✅ ABC + `SomeIPMethodInvoker` + `LocalServiceInvoker` | 远程仍仅 SOME/IP；本地执行已落地 | Phase 2 ✅ 本地；后续 SD/远程扩展 |
 | 本地执行 / 客户端工厂 | ✅ `LocalServiceRegistry` + `LocalServiceInvoker` + `ServiceProxy.for_local` | 无独立多实例 factory/LB | Phase 2 ✅ 基础路径；多实例/LB 后续 |
-| `Method.idempotent` / 错误分层 | ⚠️ `BusinessError`/`idempotent` 已落地；`Unavailable/Decode/Remote` 已加入 `core/errors` | `RetryError` 包一切、取消/补偿契约未收敛 | Phase 2/3: 按 [03-api-design](03-api-design.md) §6 + [05-interceptors-plugins](05-interceptors-plugins.md) §2.4 继续收敛 |
+| `Method.idempotent` / 错误分层 | ⚠️ `BusinessError`/`idempotent`/`RetryError` 语义已落地；`Unavailable/Decode/Remote` 已加入 `core/errors` | 幂等元数据尚未自动驱动 retry；取消/补偿契约未收敛 | Phase 2/3: 按 [03-api-design](03-api-design.md) §6 + [05-interceptors-plugins](05-interceptors-plugins.md) §2.4 继续收敛 |
 | `EventPublisher` / `EventSubscriber` ABC | ✅ ABC 已定义 | 无网络实现 | Phase 2 |
 | `@Service` / `@rpc` / `eventgroup` | ✅ `tinysoa.declarative`：Service 构建 + 方法/事件发现 + Container 注册 + on_start/on_stop + `start(bind=SomeIPBind(...))` 发布/订阅 | 无 field；订阅端按 eventgroup 分发 | 后续接入 field 门面 |
 | `start_services` / `stop_services` | ✅ 依赖序 + hooks + 失败回滚；loop-safe 锁 + `reset()` | 实例复用与定义/运行时分离待做 | Phase 2 |
@@ -203,7 +203,7 @@
 
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
-| `RetryPolicy` | ✅ | `BusinessError` 不重试；非重试异常仍包 `RetryError` | Phase 2: 与 InterceptorChain 集成，收敛 `RetryError` 语义 |
+| `RetryPolicy` | ✅ | `BusinessError` 不重试；不可重试异常原样抛出；`RetryError` 仅用于可重试耗尽 | Phase 2: 与 InterceptorChain 集成；幂等元数据自动驱动 retry 待做 |
 | `TimeoutPolicy` | ✅ | 私有 `TimeoutError`，未并入 `core/errors` | Phase 2: 统一错误层（[03](03-api-design.md) §6） |
 | `CircuitBreaker` | ✅ | `BusinessError` 不计失败；在 retry 内层且跨调用累积 | Phase 2/3: 显式作用域与失败分类配置（[05](05-interceptors-plugins.md) §5） |
 | `LoadBalancer` | ❌ | — | Phase 2/3: 按 [02](02-core-components.md) §4.4 |
@@ -229,7 +229,7 @@
 |---|---|---|---|
 | 本地执行与客户端工厂 | [03](03-api-design.md) §4；[02](02-core-components.md) §4.4 | ✅ 基础路径已实现（`feature/local-execution`） | 已满足：单进程不写 invoker 即可用 `ServiceProxy`；非 RUNNING 快速失败；多实例/LB 不在本增量 |
 | 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | loop-safe 锁、`reset()`、批量 `start_services/stop_services` 已落地；类级 instance/status 与实例复用待做 | Phase 2：定义/运行时分离；stop 后实例复用语义；测试已可用默认 function loop |
-| 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent` 已落地；`RetryError` 完整语义、取消/补偿契约待做 | Phase 2/3：错误分层继续收敛；取消契约与指标口径在 07 定义 |
+| 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
 | EventBus 配置 | [06](06-configuration.md) §2 | 无 `eventbus` 段；嵌套 custom env 不可映射；`0/1` 与缺失文件行为未明 | Phase 2/3：schema 增 `eventbus`；嵌套 env/JSON/list 规则；整数按 schema 解析；缺失文件报错 |
 | TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | 无 connect timeout/重连/背压/心跳 | Phase 3：有界连接、重连重订阅、有界队列；观测连接状态 |
@@ -256,7 +256,7 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
   ✅ 本地执行 + ServiceProxy.for_local (2026-12)；独立 client factory/LB 待后续
   🟡 声明式 loop-safe 锁/reset/批量启停已落地；实例复用/作用域分离待做（04）
-  🟡 BusinessError/idempotent 已落地；取消/补偿契约待做（03 §6 / 05 §2.4）
+  🟡 BusinessError/idempotent/RetryError 语义已落地；取消/补偿契约待做（03 §6 / 05 §2.4）
   → SOME/IP SD 集成 → 分布式服务发现
   ✅ Config schema 扩展 → 匹配设计 YAML 结构 (2026-12)
   ✅ DependencyResolver → 拓扑排序 + 分层 + 环检测 (2026-11)

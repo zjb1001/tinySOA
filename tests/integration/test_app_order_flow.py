@@ -293,7 +293,7 @@ async def test_infrastructure_failure_is_not_reported_as_business_rejection() ->
         with pytest.raises(Exception) as excinfo:
             await runtime.order_client.place_order("order-001", "SKU-COFFEE", 1)
 
-        assert isinstance(excinfo.value.__cause__, ValueError)
+        assert isinstance(excinfo.value, ValueError)
         assert runtime.inventory.snapshot()["SKU-COFFEE"] == 5
 
 

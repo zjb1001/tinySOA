@@ -189,6 +189,7 @@ async def resilient_invoke(ctx):
 - `BusinessError` 标记**预期业务拒绝**：`RetryPolicy` 不重试，`CircuitBreaker`
   不计为基础设施失败。
 - 统一错误层新增 `UnavailableError` / `DecodeError` / `RemoteError`。
+- 不可重试异常由 `RetryPolicy` **原样抛出**；`RetryError` 只用于可重试异常耗尽。
 - `@rpc(idempotent=True)` / `Method(..., idempotent=True)` 暴露幂等元数据，默认 `False`。
 
 ```python
@@ -206,7 +207,7 @@ class OrderService:
         raise BusinessError("out of stock")
 ```
 
-完整的 `RetryError` 语义、取消/补偿契约仍是后续增量。
+取消/补偿契约仍是后续增量。
 
 #### 用 ServiceProxy 组合调用
 

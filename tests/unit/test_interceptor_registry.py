@@ -94,6 +94,12 @@ def test_rate_limit_factory_options() -> None:
     with pytest.raises(ValidationError):
         default_registry.build([_entry("rate_limit", rate=1, burst=0)])
 
+    # Unknown options stay ignored for config compatibility.
+    built = default_registry.build(
+        [_entry("rate_limit", rate=2, algorithm="token_bucket")]
+    )
+    assert type(built[0]).__name__ == "RateLimitInterceptor"
+
 
 def test_priority_overrides_and_validation() -> None:
     built = default_registry.build([_entry("logging", priority=3)])

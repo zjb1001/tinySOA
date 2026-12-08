@@ -427,10 +427,11 @@ class RateLimitInterceptor(Interceptor):
     限流拦截器 - 令牌桶算法
     
     幂等性: 非幂等 (消费令牌有副作用)
-    执行位置: 应在 Retry 之后，不能在 Retry 外层
+    执行位置: 设计目标是在 Retry 之内；当前 ServiceProxy 的 retry 重入整条
+    chain，令牌按 attempt 消耗（见下方实现说明）
     
     原因: 若重试，令牌会被消费多次，导致实际限流偏严
-    解决: 在 Retry 之内执行，仅在最终调用前消费
+    后续: 可通过令牌租约（按 correlation_id 去重）避免重复消费
     """
     
     async def before_request(self, ctx: Context, request: Request) -> Optional[Response]:
@@ -457,6 +458,9 @@ class RateLimitInterceptor(Interceptor):
 > 拒绝通过 `RateLimitExceededError(BusinessError)` 表达（`Message` 没有 status
 > 字段）。`ServiceProxy` 的 retry 会重入整条 chain，因此每次 attempt 消耗一个令牌；
 > 建议 `burst >= max_attempts`，后续可做令牌租约去重。
+> 默认 `priority=6` 位于 logging(10)/tracing(15)/metrics(20) 外层，因此默认配置下
+> 限流拒绝不会进入这些拦截器；需要观测拒绝时把它们放到 `priority < 6`，或增加
+> 独立的拒绝计数器。
 
 ### 2.6 认证 (Auth) 拦截器
 

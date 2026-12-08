@@ -179,9 +179,16 @@ async def test_conflicting_method_identity_rejected_without_token_use() -> None:
         method=Method("mul", 1),  # name says mul, id says add
         request=Message(payload={}),
     )
-    await limiter.intercept(conflict, _terminal)
+    calls: list[str] = []
+
+    async def next_invoker(context: InvocationContext) -> None:
+        calls.append("called")
+        context.set_response(Message(payload={"ok": True}))
+
+    await limiter.intercept(conflict, next_invoker)
     assert isinstance(conflict.error, InvalidMethodIdentityError)
     assert isinstance(conflict.error, BusinessError)
+    assert calls == []
 
     # The rejected invocation must not consume either method's token.
     for method_name in ("add", "mul"):
@@ -201,6 +208,16 @@ async def test_per_service_shares_methods() -> None:
     mul = _context("mul")
     await limiter.intercept(mul, _terminal)
     assert isinstance(mul.error, RateLimitExceededError)
+
+    other_service = Service(
+        name="other",
+        id=0x5678,
+        version="1.0.0",
+        methods=[Method("add", 1)],
+    )
+    isolated = _context(service=other_service)
+    await limiter.intercept(isolated, _terminal)
+    assert isolated.error is None
 
 
 async def test_auth_runs_before_rate_limit() -> None:

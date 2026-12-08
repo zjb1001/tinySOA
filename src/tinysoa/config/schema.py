@@ -15,6 +15,8 @@ from typing import (
 
 from tinysoa.core.errors import ValidationError
 
+from .bindings import EventBusConfig, EventBusKind, TopicBinding
+
 
 class LogLevel(str, Enum):
     DEBUG = "debug"
@@ -332,6 +334,137 @@ class RegistryConfig:
 
 
 @dataclass
+class EventBusBindingConfig:
+    """One ``topic -> transport identity`` binding in the config schema."""
+
+    topic: str
+    options: Dict[str, Any] = field(default_factory=dict)
+
+    def validate(self) -> None:
+        if not isinstance(self.topic, str) or not self.topic:
+            raise ValidationError("eventbus.bindings[].topic must be non-empty")
+        if not isinstance(self.options, Mapping):
+            raise ValidationError("eventbus.bindings[].options must be a mapping")
+        for key in self.options:
+            if not isinstance(key, str):
+                raise ValidationError(
+                    "eventbus.bindings[].options keys must be strings"
+                )
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "EventBusBindingConfig":
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, Mapping):
+            raise ValidationError("eventbus.bindings entries must be mappings")
+        unknown = set(data) - {"topic", "options"}
+        if unknown:
+            raise ValidationError(
+                f"Unknown eventbus.bindings field(s): {sorted(unknown, key=str)}"
+            )
+        options = data.get("options", {})
+        if not isinstance(options, Mapping):
+            raise ValidationError("eventbus.bindings[].options must be a mapping")
+        binding = cls(topic=data.get("topic", ""), options=dict(options))
+        binding.validate()
+        return binding
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"topic": self.topic, "options": dict(self.options)}
+
+
+@dataclass
+class EventBusSettings:
+    """The ``eventbus`` config section (kind/options/bindings)."""
+
+    kind: str = EventBusKind.INMEMORY.value
+    options: Dict[str, Any] = field(default_factory=dict)
+    bindings: List[EventBusBindingConfig] = field(default_factory=list)
+
+    def validate(self) -> None:
+        try:
+            kind = EventBusKind(str(self.kind).lower())
+        except ValueError as exc:
+            raise ValidationError(f"Invalid eventbus.kind: {self.kind!r}") from exc
+        if not isinstance(self.options, Mapping):
+            raise ValidationError("eventbus.options must be a mapping")
+        for key in self.options:
+            if not isinstance(key, str):
+                raise ValidationError("eventbus.options keys must be strings")
+        if not isinstance(self.bindings, list):
+            raise ValidationError("eventbus.bindings must be a list")
+        for binding in self.bindings:
+            if not isinstance(binding, EventBusBindingConfig):
+                raise ValidationError(
+                    "eventbus.bindings entries must be EventBusBindingConfig"
+                )
+            binding.validate()
+        if kind is EventBusKind.SOMEIP and not self.bindings:
+            raise ValidationError(
+                "eventbus.kind='someip' requires at least one binding"
+            )
+        self.to_event_bus_config()
+
+    @classmethod
+    def from_dict(cls, data: Any) -> "EventBusSettings":
+        if data is None:
+            return cls()
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, Mapping):
+            raise ValidationError("eventbus config must be a mapping")
+
+        unknown = set(data) - {"kind", "options", "bindings"}
+        if unknown:
+            raise ValidationError(
+                f"Unknown eventbus field(s): {sorted(unknown, key=str)}"
+            )
+
+        kind = data.get("kind", EventBusKind.INMEMORY.value)
+        if isinstance(kind, EventBusKind):
+            kind = kind.value
+        else:
+            kind = str(kind).lower()
+
+        options = data.get("options", {})
+        if not isinstance(options, Mapping):
+            raise ValidationError("eventbus.options must be a mapping")
+
+        bindings_data = data.get("bindings", [])
+        if not isinstance(bindings_data, list):
+            raise ValidationError("eventbus.bindings must be a list")
+
+        settings = cls(
+            kind=kind,
+            options=dict(options),
+            bindings=[EventBusBindingConfig.from_dict(item) for item in bindings_data],
+        )
+        settings.validate()
+        return settings
+
+    def to_event_bus_config(self) -> EventBusConfig:
+        try:
+            kind = EventBusKind(str(self.kind).lower())
+        except ValueError as exc:
+            raise ValidationError(f"Invalid eventbus.kind: {self.kind!r}") from exc
+        return EventBusConfig(
+            kind=kind,
+            bindings=tuple(
+                TopicBinding(topic=binding.topic, options=dict(binding.options))
+                for binding in self.bindings
+            ),
+            options=dict(self.options),
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "options": dict(self.options),
+            "bindings": [binding.to_dict() for binding in self.bindings],
+        }
+
+
+@dataclass
 class Config:
     """Root configuration schema for tinySOA."""
 
@@ -346,6 +479,7 @@ class Config:
     interceptors: List[InterceptorConfig] = field(default_factory=list)
     codec: CodecConfig = field(default_factory=CodecConfig)
     registry: RegistryConfig = field(default_factory=RegistryConfig)
+    eventbus: EventBusSettings = field(default_factory=EventBusSettings)
 
     def validate(self) -> None:
         """Validate the entire configuration."""
@@ -356,6 +490,7 @@ class Config:
         self.client.validate()
         self.codec.validate()
         self.registry.validate()
+        self.eventbus.validate()
 
         if self.service is not None:
             self.service.validate()
@@ -419,6 +554,7 @@ class Config:
         client = _build_section("client", ClientConfig, data.get("client"))
         codec = _build_section("codec", CodecConfig, data.get("codec"))
         registry = _build_section("registry", RegistryConfig, data.get("registry"))
+        eventbus = EventBusSettings.from_dict(data.get("eventbus"))
 
         service_data = data.get("service")
         service = (
@@ -445,6 +581,7 @@ class Config:
             interceptors=interceptors,
             codec=codec,
             registry=registry,
+            eventbus=eventbus,
             custom=custom,
         )
 
@@ -501,6 +638,7 @@ class Config:
                 "cleanup_interval_s": self.registry.cleanup_interval_s,
                 "heartbeat_timeout_s": self.registry.heartbeat_timeout_s,
             },
+            "eventbus": self.eventbus.to_dict(),
             "custom": self.custom,
         }
         if self.service is not None:

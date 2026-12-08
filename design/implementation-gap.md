@@ -17,6 +17,9 @@
   `UnavailableError` / `DecodeError` / `RemoteError`；`Method.idempotent` +
   `@rpc(idempotent=...)`；`RetryPolicy` 不重试业务错误、不可重试异常原样抛出，
   `RetryError` 仅用于可重试耗尽；`CircuitBreaker` 不计业务错误。取消/补偿契约仍待做。
+- **EventBus 配置段（2026-12）**：`Config` 新增 `eventbus`（kind/options/bindings）；
+  `ConfigLoader` 支持 `TINYSOA_EVENTBUS_*`（含 `OPTIONS__*` 与 JSON bindings）；
+  `create_event_bus_from_config` 从根配置直接构建总线。事件-topic 自动绑定仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -184,7 +187,8 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ConfigLoader` | ✅ 多源加载 + 深合并；新段 env 映射（`TINYSOA_*`） | 无版本/灰度/热更新 | Phase 3 |
-| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 缺 `eventbus` 段；嵌套 custom env 无映射；`0/1` 解析与缺失文件行为未明 | Phase 2/3: 按 [06-configuration](06-configuration.md) §2 增加 `eventbus` 段与解析规则；版本/灰度 Phase 3 |
+| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry + `eventbus` | 嵌套 custom env 无映射；custom 的 `0/1` 与缺失文件行为未明 | Phase 2/3: [06](06-configuration.md) §2 已对齐；版本/灰度 Phase 3 |
+| `EventBusSettings` | ✅ `eventbus.kind/options/bindings` + `TINYSOA_EVENTBUS_*` | 事件-topic 自动绑定、配置到发布/订阅的自动注册待做 | Phase 2/3 |
 | `ConfigVersion` / `ConfigChange` | ❌ | — | Phase 3 |
 | `CanaryConfigDeployment` | ❌ | — | Phase 3 |
 | 配置热更新 | ⚠️ `reload()` 为桩代码 | — | Phase 3 |
@@ -231,7 +235,7 @@
 | 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | loop-safe 锁、`reset()`、批量 `start_services/stop_services` 已落地；类级 instance/status 与实例复用待做 | Phase 2：定义/运行时分离；stop 后实例复用语义；测试已可用默认 function loop |
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
-| EventBus 配置 | [06](06-configuration.md) §2 | 无 `eventbus` 段；嵌套 custom env 不可映射；`0/1` 与缺失文件行为未明 | Phase 2/3：schema 增 `eventbus`；嵌套 env/JSON/list 规则；整数按 schema 解析；缺失文件报错 |
+| EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config` 已落地 | 事件-topic 自动绑定待做；custom 嵌套 env/`0/1`/缺失文件仍待收敛 |
 | TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | 无 connect timeout/重连/背压/心跳 | Phase 3：有界连接、重连重订阅、有界队列；观测连接状态 |
 | 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 
@@ -271,7 +275,7 @@ Phase 3 (v0.3 — 生产级)
   → ConfigVersion + CanaryConfigDeployment
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
-  → eventbus 配置段 + 事件-topic 绑定（06 §2）
+  🟡 eventbus 配置段已落地；事件-topic 自动绑定待做（06 §2）
   → TCP 连接管理：超时/重连/背压（02）
   → timeout/error 指标口径（07）
   → ConnectionManager / 连接池

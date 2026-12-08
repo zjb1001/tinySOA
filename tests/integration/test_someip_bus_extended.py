@@ -50,7 +50,13 @@ async def test_subscribe_dispatches_on_notification_to_handlers():
     captured_handler = {}
 
     async def fake_subscribe(
-        service_id, instance_id, eventgroup_id, major_version, on_notification
+        service_id,
+        instance_id,
+        eventgroup_id,
+        major_version,
+        on_notification,
+        *,
+        include_event_id=False,
     ):
         captured_handler[(service_id, instance_id, eventgroup_id)] = on_notification
 

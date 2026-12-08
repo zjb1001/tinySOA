@@ -51,6 +51,7 @@ make -C examples smoke-all
 | `someip_pubsub_many_pubs_one_sub` | PEER | 3 pub + 1 agg | `someip_pubsub_many_pubs_one_sub.*` | N pubs → 1 sub：多服务发现、聚合仪表盘 |
 | `someip_method_call` | PEER | server + client | `someip_method_call.{server,client}` | SOME/IP RPC（`SomeIPService` 门面） |
 | `someip_method_signal_message` | PEER | server + client | `someip_method_signal_message.{server,client}` | Signal → Message 封装 + 声明式 `@Service` SOME/IP method |
+| `someip_declarative_eventgroup` | PEER | publisher + subscriber | `someip_declarative_eventgroup.{publisher,subscriber}` | `eventgroup` + `start(bind=...)` 声明式 SOME/IP 发布/订阅 |
 
 应用层推荐使用门面；注册状态属于 bus，句柄只携带 topic/handler：
 
@@ -101,6 +102,8 @@ make -C examples tmux-someip-many-pubs-one-sub
 make -C examples smoke-calc
 make -C examples smoke-signal-message
 make -C examples tmux-signal-message
+make -C examples smoke-declarative-eventgroup
+make -C examples tmux-declarative-eventgroup
 
 # 全局
 make -C examples smoke-all

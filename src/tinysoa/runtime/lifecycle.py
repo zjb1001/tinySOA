@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Callable, Dict, List, Optional
+from typing import Awaitable, Callable, Dict, List, Optional
 
 from tinysoa.core.errors import DependencyError, StateError
 from tinysoa.core.model import Service, ServiceStatus
@@ -31,6 +31,7 @@ class HealthCheckResult:
 
 
 LifecycleHook = Callable[[Service], None]
+AsyncLifecycleHook = Callable[[Service], Awaitable[None]]
 HealthCheckHook = Callable[[Service], HealthCheckResult]
 
 
@@ -79,9 +80,12 @@ class LifecycleManager:
         self._internal_events = internal_events
         self._resolver = DependencyResolver(container, strict=strict_dependencies)
 
+        self._on_pre_start_hooks: List[LifecycleHook] = []
         self._on_start_hooks: List[LifecycleHook] = []
         self._on_stop_hooks: List[LifecycleHook] = []
         self._on_terminate_hooks: List[LifecycleHook] = []
+        self._async_on_stop_hooks: List[AsyncLifecycleHook] = []
+        self._async_on_terminate_hooks: List[AsyncLifecycleHook] = []
 
     @property
     def dependency_resolver(self) -> DependencyResolver:
@@ -106,6 +110,10 @@ class LifecycleManager:
         """
         self._ensure_dependencies(service)
 
+    def add_on_pre_start_hook(self, hook: LifecycleHook) -> None:
+        """Add a hook to be called before a service transitions to RUNNING."""
+        self._on_pre_start_hooks.append(hook)
+
     def add_on_start_hook(self, hook: LifecycleHook) -> None:
         """Add a hook to be called after service starts."""
         self._on_start_hooks.append(hook)
@@ -118,6 +126,14 @@ class LifecycleManager:
         """Add a hook to be called after service terminates."""
         self._on_terminate_hooks.append(hook)
 
+    def add_async_on_stop_hook(self, hook: AsyncLifecycleHook) -> None:
+        """Add an async hook awaited by ``astop_service`` after stopping."""
+        self._async_on_stop_hooks.append(hook)
+
+    def add_async_on_terminate_hook(self, hook: AsyncLifecycleHook) -> None:
+        """Add an async hook awaited by ``aterminate_service``."""
+        self._async_on_terminate_hooks.append(hook)
+
     def start_service(self, service_id: int) -> None:
         """Start a service by id."""
         service = self._container.get_service(service_id)
@@ -126,6 +142,9 @@ class LifecycleManager:
 
         if self._strict_dependencies:
             self._ensure_dependencies(service)
+
+        for hook in self._on_pre_start_hooks:
+            hook(service)
 
         # Register if needed
         if service.status == ServiceStatus.INIT:
@@ -226,6 +245,8 @@ class LifecycleManager:
         self.stop_service(service_id)
         service = self._container.get_service(service_id)
         if service is not None:
+            for hook in self._async_on_stop_hooks:
+                await hook(service)
             await self._publish_stopped(service, terminated=False)
 
     async def aterminate_service(self, service_id: int) -> None:
@@ -233,6 +254,8 @@ class LifecycleManager:
         self.terminate_service(service_id)
         service = self._container.get_service(service_id)
         if service is not None:
+            for hook in self._async_on_terminate_hooks:
+                await hook(service)
             await self._publish_stopped(service, terminated=True)
 
     async def astart_all(self) -> None:

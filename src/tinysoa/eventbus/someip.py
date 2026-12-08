@@ -13,6 +13,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Mapping,
     Optional,
     Set,
     Tuple,
@@ -29,7 +30,7 @@ from someip.sd import (
 # Import pysomeip components
 from someip.service import SimpleEventgroup, SimpleService
 
-from tinysoa.core.errors import NotFoundError, StateError
+from tinysoa.core.errors import NotFoundError, StateError, ValidationError
 from tinysoa.eventbus.bus import (
     EventHandler,
     ManagedEventBus,
@@ -70,6 +71,60 @@ def _get_service_port(service_id: int, instance_id: int, base_port: int = 30490)
         _NEXT_PORT = port + 1
 
         return port
+
+
+def notification_event_id(method_id: int) -> int:
+    """Extract the event id from a SOME/IP notification method id."""
+    return method_id & 0x7FFF
+
+
+class _EventGroupReceiver(SOMEIPDatagramProtocol):
+    """UDP receiver dispatching incoming SOME/IP notifications.
+
+    When ``include_event_id`` is set the callback receives
+    ``(event_id, payload)``; otherwise it receives ``payload`` only, preserving
+    the legacy ``SomeIPEventBus`` contract.
+    """
+
+    def __init__(
+        self,
+        on_notification: Callable[..., Awaitable[None]],
+        *,
+        include_event_id: bool = False,
+        logger: str = "someip.notification",
+    ) -> None:
+        super().__init__(logger=logger)
+        self.on_notification = on_notification
+        self.include_event_id = include_event_id
+        self._tasks: Set[asyncio.Task[None]] = set()
+
+    def _on_task_done(self, task: asyncio.Task[None]) -> None:
+        self._tasks.discard(task)
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            self.log.exception("notification handler failed", exc_info=exc)
+
+    def message_received(
+        self, someip_message: SOMEIPHeader, addr: _T_SOCKNAME, multicast: bool
+    ) -> None:
+        if someip_message.message_type != SOMEIPMessageType.NOTIFICATION:
+            self.log.warning("unexpected message type: %s", someip_message)
+            return
+
+        async def _dispatch_notification() -> None:
+            if self.include_event_id:
+                await self.on_notification(
+                    notification_event_id(someip_message.method_id),
+                    someip_message.payload,
+                )
+            else:
+                await self.on_notification(someip_message.payload)
+
+        task = asyncio.create_task(_dispatch_notification())
+        self._tasks.add(task)
+        task.add_done_callback(self._on_task_done)
 
 
 @dataclass
@@ -132,7 +187,7 @@ class SomeIPServiceInstance:
         self._service: Optional[SimpleService] = None
         self._eventgroups: Dict[int, SomeIPEventgroupAdapter] = {}
         self._pending_eventgroups: List[
-            Tuple[int, Callable[[bytes], Awaitable[None]]]
+            Tuple[int, Callable[[bytes], Awaitable[None]], Optional[float]]
         ] = []
         self._methods: Dict[int, Callable] = {}
         self._pending_methods: List[Tuple[int, Callable]] = []
@@ -147,25 +202,33 @@ class SomeIPServiceInstance:
         return self._service is not None
 
     def add_eventgroup(
-        self, eventgroup_id: int, on_notification: Callable[[bytes], Awaitable[None]]
+        self,
+        eventgroup_id: int,
+        on_notification: Callable[[bytes], Awaitable[None]],
+        *,
+        interval: Optional[float] = 0.5,
     ) -> None:
         """Queue or register an eventgroup before/after ``start``."""
         if self._service is not None:
-            self.register_eventgroup(eventgroup_id, on_notification)
+            self.register_eventgroup(eventgroup_id, on_notification, interval=interval)
             return
-        self._pending_eventgroups.append((eventgroup_id, on_notification))
+        self._pending_eventgroups.append((eventgroup_id, on_notification, interval))
 
     def register_eventgroup(
-        self, eventgroup_id: int, on_notification: Callable[[bytes], Awaitable[None]]
+        self,
+        eventgroup_id: int,
+        on_notification: Callable[[bytes], Awaitable[None]],
+        *,
+        interval: Optional[float] = 0.5,
     ) -> SomeIPEventgroupAdapter:
         """Register an eventgroup on a started service."""
         if self._service is None:
-            raise RuntimeError("Service not started")
+            raise StateError("Service not started")
         existing = self._eventgroups.get(eventgroup_id)
         if existing is not None:
             return existing
         adapter = SomeIPEventgroupAdapter(
-            self._service, eventgroup_id, on_notification, interval=0.5
+            self._service, eventgroup_id, on_notification, interval=interval
         )
         self._service.register_eventgroup(adapter)
         self._eventgroups[eventgroup_id] = adapter
@@ -218,8 +281,8 @@ class SomeIPServiceInstance:
             self._service.register_method(method_id, handler)
         self._pending_methods.clear()
 
-        for eg_id, cb in self._pending_eventgroups:
-            self.register_eventgroup(eg_id, cb)
+        for eg_id, cb, interval in self._pending_eventgroups:
+            self.register_eventgroup(eg_id, cb, interval=interval)
         self._pending_eventgroups.clear()
 
         try:
@@ -237,7 +300,12 @@ class SomeIPServiceInstance:
         )
 
     def stop(self) -> None:
-        """Stop the underlying SOME/IP service."""
+        """Stop the underlying SOME/IP service and cancel cyclic notifications."""
+        for adapter in self._eventgroups.values():
+            task = getattr(adapter, "notification_task", None)
+            if task is not None and not task.done():
+                task.cancel()
+        self._eventgroups.clear()
         if self._service is not None:
             self._service.stop()
             self._service = None
@@ -247,14 +315,32 @@ class SomeIPServiceInstance:
                 self.instance_id,
             )
 
-    async def notify(self, eventgroup_id: int, event_id: int, payload: bytes) -> None:
-        """Notify subscribers of an event."""
+    async def notify_events(
+        self,
+        eventgroup_id: int,
+        values: Mapping[int, bytes],
+        *,
+        events: Optional[Iterable[int]] = None,
+    ) -> None:
+        """Store event values and notify subscribers in one batch."""
         adapter = self._eventgroups.get(eventgroup_id)
         if adapter is None:
-            raise ValueError(f"Eventgroup {eventgroup_id:#x} not registered")
-        adapter.values[event_id] = payload
+            raise StateError(f"Eventgroup {eventgroup_id:#x} not registered")
+        adapter.values.update(values)
+        event_ids = list(values if events is None else events)
+        if not event_ids:
+            return
+        missing = [event_id for event_id in event_ids if event_id not in adapter.values]
+        if missing:
+            raise ValidationError(
+                f"No value for event(s) {missing!r} in eventgroup {eventgroup_id:#x}"
+            )
         # notify_once is synchronous in pysomeip SimpleEventgroup
-        adapter.notify_once([event_id])
+        adapter.notify_once(event_ids)
+
+    async def notify(self, eventgroup_id: int, event_id: int, payload: bytes) -> None:
+        """Notify subscribers of a single event."""
+        await self.notify_events(eventgroup_id, {event_id: payload}, events=[event_id])
 
 
 class SomeIPPublisher:
@@ -293,14 +379,24 @@ class SomeIPPublisher:
         return self._instance.service
 
     def add_eventgroup(
-        self, eventgroup_id: int, on_notification: Callable[[bytes], Awaitable[None]]
+        self,
+        eventgroup_id: int,
+        on_notification: Callable[[bytes], Awaitable[None]],
+        *,
+        interval: Optional[float] = 0.5,
     ) -> None:
-        self._instance.add_eventgroup(eventgroup_id, on_notification)
+        self._instance.add_eventgroup(eventgroup_id, on_notification, interval=interval)
 
     def register_eventgroup(
-        self, eventgroup_id: int, on_notification: Callable[[bytes], Awaitable[None]]
+        self,
+        eventgroup_id: int,
+        on_notification: Callable[[bytes], Awaitable[None]],
+        *,
+        interval: Optional[float] = 0.5,
     ) -> SomeIPEventgroupAdapter:
-        return self._instance.register_eventgroup(eventgroup_id, on_notification)
+        return self._instance.register_eventgroup(
+            eventgroup_id, on_notification, interval=interval
+        )
 
     def register_method(self, method_id: int, handler: Callable) -> None:
         self._instance.register_method(method_id, handler)
@@ -310,6 +406,15 @@ class SomeIPPublisher:
 
     def stop(self) -> None:
         self._instance.stop()
+
+    async def notify_events(
+        self,
+        eventgroup_id: int,
+        values: Mapping[int, bytes],
+        *,
+        events: Optional[Iterable[int]] = None,
+    ) -> None:
+        await self._instance.notify_events(eventgroup_id, values, events=events)
 
     async def notify(self, eventgroup_id: int, event_id: int, payload: bytes) -> None:
         await self._instance.notify(eventgroup_id, event_id, payload)
@@ -345,14 +450,32 @@ class SomeIPSubscriber:
 
     def stop(self) -> None:
         """Shutdown Service Discovery."""
-        # Stop discovery watches and close all receivers
-        for key, (trsp, _prot, _evgrp) in list(self._receivers.items()):
+        # Stop discovery watches, dispatch tasks, and close all receivers
+        for key in list(self._receivers):
+            self._drop_receiver(key)
+        self._handlers.clear()
+        self.logger.info("Service Discovery stopped")
+
+    def _drop_receiver(self, key: Tuple[int, int, int]) -> None:
+        """Close and forget an existing receiver for ``key`` (if any)."""
+        existing = self._receivers.pop(key, None)
+        if existing is None:
+            return
+        trsp, prot, evgrp = existing
+        tasks = getattr(prot, "_tasks", None)
+        if tasks:
+            for task in list(tasks):
+                task.cancel()
+        if self._sd_prot is not None:
             try:
-                trsp.close()
+                self._sd_prot.discovery.stop_find_subscribe_eventgroup(evgrp)
             except Exception:
                 pass
-            self._receivers.pop(key, None)
-        self.logger.info("Service Discovery stopped")
+        try:
+            trsp.close()
+        except Exception:
+            pass
+        self._handlers.pop(key, None)
 
     async def subscribe(
         self,
@@ -360,35 +483,26 @@ class SomeIPSubscriber:
         instance_id: int,
         eventgroup_id: int,
         major_version: int,
-        on_notification: Callable[[bytes], Awaitable[None]],
+        on_notification: Callable[..., Awaitable[None]],
+        *,
+        include_event_id: bool = False,
     ) -> None:
         """Subscribe to a SOME/IP EventGroup."""
         if not self._sd_prot:
-            self.logger.error("No ServiceDiscoveryProtocol available; cannot subscribe")
-            return
+            raise StateError(
+                "SOME/IP Service Discovery is unavailable; cannot subscribe"
+            )
 
         key = (service_id, instance_id, eventgroup_id)
+        self._drop_receiver(key)
         self._handlers[key] = on_notification
 
-        # Create a dedicated UDP receiver for this subscription
-        class _EventGroupReceiver(SOMEIPDatagramProtocol):
-            def message_received(
-                self, someip_message: SOMEIPHeader, addr: _T_SOCKNAME, multicast: bool
-            ) -> None:
-                if someip_message.message_type != SOMEIPMessageType.NOTIFICATION:
-                    self.log.warning("unexpected message type: %s", someip_message)
-                    return
-
-                async def _dispatch_notification() -> None:
-                    await on_notification(someip_message.payload)
-
-                try:
-                    asyncio.create_task(_dispatch_notification())
-                except Exception as exc:
-                    self.log.exception("notification handler failed", exc_info=exc)
-
         # Create the protocol instance
-        prot = _EventGroupReceiver(logger="someip.notification")
+        prot = _EventGroupReceiver(
+            on_notification,
+            include_event_id=include_event_id,
+            logger="someip.notification",
+        )
         loop = asyncio.get_event_loop()
         # Use create_datagram_endpoint with DatagramProtocolAdapter
         trsp, _ = await loop.create_datagram_endpoint(
@@ -413,7 +527,15 @@ class SomeIPSubscriber:
             f"DEBUG: Initiating SD find_subscribe for Service={service_id:#x}, "
             f"Instance={instance_id:#x}, Eventgroup={eventgroup_id:#x}, Port={sockname[1]}"
         )
-        self._sd_prot.discovery.find_subscribe_eventgroup(evgrp)
+        try:
+            self._sd_prot.discovery.find_subscribe_eventgroup(evgrp)
+        except BaseException:
+            try:
+                trsp.close()
+            except Exception:
+                pass
+            self._handlers.pop(key, None)
+            raise
         self._receivers[key] = (trsp, prot, evgrp)
 
         self.logger.info(
@@ -429,15 +551,9 @@ class SomeIPSubscriber:
     ) -> None:
         key = (service_id, instance_id, eventgroup_id)
         if not self._sd_prot:
+            self._handlers.pop(key, None)
             return
-        trsp, _prot, evgrp = self._receivers.pop(key, (None, None, None))
-        if evgrp:
-            self._sd_prot.discovery.stop_find_subscribe_eventgroup(evgrp)
-        if trsp:
-            try:
-                trsp.close()
-            except Exception:
-                pass
+        self._drop_receiver(key)
 
 
 class SomeIPEndpoint:
@@ -640,6 +756,8 @@ class SomeIPEndpoint:
         major_version: int,
         eventgroup_id: int,
         on_notification: Callable[[bytes], Awaitable[None]],
+        *,
+        interval: Optional[float] = 0.5,
     ) -> SomeIPPublisher:
         """Return the service publisher, creating and announcing it once."""
         service_key = (service_id, instance_id)
@@ -657,7 +775,7 @@ class SomeIPEndpoint:
                 instance=instance,
             )
             self._publishers[service_key] = publisher
-        publisher.add_eventgroup(eventgroup_id, on_notification)
+        publisher.add_eventgroup(eventgroup_id, on_notification, interval=interval)
         await publisher.start(self._sd_announcer)
         return publisher
 
@@ -667,17 +785,20 @@ class SomeIPEndpoint:
         instance_id: int,
         eventgroup_id: int,
         major_version: int,
-        on_notification: Callable[[bytes], Awaitable[None]],
+        on_notification: Callable[..., Awaitable[None]],
+        *,
+        include_event_id: bool = False,
     ) -> None:
         """Subscribe to a remote eventgroup through SD."""
         if self._subscriber is None:
-            raise RuntimeError("SomeIPEndpoint is not started")
+            raise StateError("SomeIPEndpoint is not started")
         await self._subscriber.subscribe(
             service_id=service_id,
             instance_id=instance_id,
             eventgroup_id=eventgroup_id,
             major_version=major_version,
             on_notification=on_notification,
+            include_event_id=include_event_id,
         )
 
     async def unsubscribe(

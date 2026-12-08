@@ -4,6 +4,22 @@
 :mod:`tinysoa.core.model`.
 """
 
-from .declarative import Service, rpc, service
+from .declarative import (
+    BoundEventGroup,
+    EventGroup,
+    Service,
+    SomeIPBind,
+    eventgroup,
+    rpc,
+    service,
+)
 
-__all__ = ["Service", "rpc", "service"]
+__all__ = [
+    "BoundEventGroup",
+    "EventGroup",
+    "Service",
+    "SomeIPBind",
+    "eventgroup",
+    "rpc",
+    "service",
+]

@@ -206,6 +206,20 @@ print(response.payload)
 
 `call()` 返回 `Message`；熔断器在同一个 proxy 实例内跨调用共享状态。
 
+单进程应用/测试可以直接使用本地执行路径，不需要自写 `ServiceInvoker`：
+
+```python
+from tinysoa.runtime import LocalServiceRegistry, ServiceProxy
+
+registry = LocalServiceRegistry()
+registry.bind(service, service_instance)   # 描述符 + 实现实例
+
+proxy = ServiceProxy.for_local(service, registry, ServiceProxyConfig(timeout=1.0))
+response = await proxy.call("say_hello", {"name": "Ada"})
+```
+
+`LocalServiceInvoker` 会校验目标服务处于 `RUNNING`；stop 后调用抛 `StateError`。
+
 ### 第五步：生命周期管理
 
 用 `Container` 注册服务，用 `LifecycleManager` 管理启停。服务可通过
@@ -350,6 +364,8 @@ make -C examples topologies
 - **声明式 API**：`@Service` / `@rpc` / `eventgroup` 生成 Service/Method/Event 描述符，
   `start(bind=SomeIPBind(...))` 绑定 SOME/IP 发布/订阅，复用 `Container` / `LifecycleManager`
 - **运行时**：`Container`、`LifecycleManager`（Hook + 依赖感知启停）、`DependencyResolver`、`ServiceProxy`
+- **本地执行**：`LocalServiceRegistry` / `LocalServiceInvoker`、`ServiceProxy.for_local`，
+  单进程与测试无需自写 invoker
 - **控制面**：`InternalEventDispatcher` 强类型事实、`DependencyCoordinator` 快照+事件等待、
   `HealthMonitor` 健康事实（`SERVICE_UNHEALTHY` / 恢复 `SERVICE_READY`）
 - **事件总线**：`InMemoryEventBus`（LOCAL）、TCP broker（BROKER）、`SomeIPEventBus`（PEER）；

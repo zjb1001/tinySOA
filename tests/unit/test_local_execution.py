@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from tinysoa import Service as DeclarativeService
+from tinysoa import rpc
 from tinysoa.core.errors import (
     DuplicateError,
     NotFoundError,
@@ -16,6 +18,8 @@ from tinysoa.core.errors import (
 from tinysoa.core.model import Message, Method, Service, ServiceStatus
 from tinysoa.policies.timeout import TimeoutError as PolicyTimeoutError
 from tinysoa.runtime import (
+    Container,
+    LifecycleManager,
     LocalServiceInvoker,
     LocalServiceRegistry,
     ServiceProxy,
@@ -256,3 +260,25 @@ async def test_proxy_for_local_retries_and_times_out() -> None:
     )
     with pytest.raises(PolicyTimeoutError):
         await slow_proxy.call("add", {"a": 1, "b": 2})
+
+
+async def test_declarative_service_can_be_called_via_local_proxy() -> None:
+    @DeclarativeService(service_id=0x7777)
+    class Greeter:
+        @rpc(method_id=1)
+        async def hello(self, name: str) -> str:
+            return f"hi {name}"
+
+    container = Container()
+    manager = LifecycleManager(container)
+    instance = Greeter()
+    await Greeter.start(instance=instance, lifecycle=manager)
+    try:
+        registry = LocalServiceRegistry()
+        registry.bind(Greeter.service_descriptor(), instance)
+        proxy = ServiceProxy.for_local(Greeter.service_descriptor(), registry)
+
+        response = await proxy.call("hello", {"name": "Ada"})
+        assert response.payload == "hi Ada"
+    finally:
+        await Greeter.stop(lifecycle=manager)

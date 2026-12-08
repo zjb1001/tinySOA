@@ -44,7 +44,13 @@ def _entry(kind: str, **options: object) -> InterceptorConfig:
 
 
 def test_default_registry_names() -> None:
-    assert default_registry.names() == ("auth", "logging", "metrics", "tracing")
+    assert default_registry.names() == (
+        "auth",
+        "logging",
+        "metrics",
+        "rate_limit",
+        "tracing",
+    )
 
 
 def test_build_builtins_in_declaration_order() -> None:
@@ -67,6 +73,26 @@ def test_build_builtins_in_declaration_order() -> None:
     assert built[2].__class__.__name__ == "TracingInterceptor"
 
 
+def test_rate_limit_factory_options() -> None:
+    built = default_registry.build([_entry("rate_limit", rate=2.5)])
+    assert type(built[0]).__name__ == "RateLimitInterceptor"
+    assert built[0].priority == 6
+    assert built[0].burst == 3
+    assert built[0].per_method is True
+
+    explicit = default_registry.build(
+        [_entry("rate_limit", rate=5, burst=2, per_method=False, priority=4)]
+    )[0]
+    assert explicit.priority == 4
+    assert explicit.burst == 2
+    assert explicit.per_method is False
+
+    with pytest.raises(ValidationError):
+        default_registry.build([_entry("rate_limit")])
+    with pytest.raises(ValidationError):
+        default_registry.build([_entry("rate_limit", rate=0)])
+
+
 def test_priority_overrides_and_validation() -> None:
     built = default_registry.build([_entry("logging", priority=3)])
     assert built[0].priority == 3
@@ -81,7 +107,7 @@ def test_unknown_type_lists_known_names() -> None:
         default_registry.build([_entry("nope")])
 
     message = str(info.value)
-    for name in ("auth", "logging", "metrics", "tracing"):
+    for name in ("auth", "logging", "metrics", "rate_limit", "tracing"):
         assert name in message
 
 
@@ -162,7 +188,7 @@ def test_registry_import_is_acyclic() -> None:
     code = (
         "from tinysoa.runtime.interceptor_registry import default_registry\n"
         "assert default_registry.names() == "
-        "('auth', 'logging', 'metrics', 'tracing')\n"
+        "('auth', 'logging', 'metrics', 'rate_limit', 'tracing')\n"
     )
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "src")

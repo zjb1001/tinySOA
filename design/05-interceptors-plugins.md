@@ -449,6 +449,12 @@ class RateLimitInterceptor(Interceptor):
         raise error
 ```
 
+> **实现说明（2026-12）**：当前单方法 ABC 中，`RateLimitInterceptor` 使用数字
+> `rate`（tokens/second）与 `burst`（缺省 `max(1, ceil(rate))`），默认
+> `per_method=true`；拒绝通过 `RateLimitExceededError(BusinessError)` 表达
+> （`Message` 没有 status 字段）。`ServiceProxy` 的 retry 会重入整条 chain，
+> 因此每次 attempt 消耗一个令牌；建议 `burst >= max_attempts`，后续可做令牌租约去重。
+
 ### 2.6 认证 (Auth) 拦截器
 
 ```python
@@ -569,7 +575,7 @@ interceptors:
   - name: rate_limit
     enabled: true
     config:
-      rate: 100/s
+      rate: 100        # tokens/second
       burst: 20
   - name: retry
     enabled: true
@@ -686,7 +692,7 @@ interceptors:
       enabled: true
       config:
         algorithm: token_bucket
-        rate: 1000/s
+        rate: 1000       # tokens/second
         burst: 100
       
     - name: retry
@@ -715,5 +721,5 @@ interceptors:
       enabled: true
       config:
         per_method: true  # 按方法限流
-        rate: 100/s
+        rate: 100         # tokens/second
 ```

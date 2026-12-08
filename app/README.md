@@ -180,7 +180,7 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 | `logging.level/output` | 日志级别与目标 | `--json` 时强制 stderr |
 | `observability.enable_metrics/enable_tracing` | 是否启用对应拦截器 | tracing=true 时 schema 要求 `tracing_endpoint` |
 | `client.timeout_ms/retries` | 代理超时/重试 | `retries` 只用于支付代理；外层订单超时可能因补偿预算而放大 |
-| `interceptors[]` | 拦截器类型与 priority | 框架注册表支持 `auth` / `logging` / `metrics` / `tracing`；应用额外支持 `audit` |
+| `interceptors[]` | 拦截器类型与 priority | 框架注册表支持 `auth` / `logging` / `metrics` / `rate_limit` / `tracing`（`rate_limit` 选项：`rate` tokens/s、`burst`、`per_method`）；应用额外支持 `audit` |
 | `custom.catalog` | SKU 价格与库存 | 应用侧校验 |
 | `custom.payment` | 故障注入 | `fail_first_attempts` / `latency_ms` / `timeout_ms`（可选；默认由 `client.timeout_ms` 与 retries 推导内层超时） |
 | `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP）；`auto_start_broker` 仅验证用 |

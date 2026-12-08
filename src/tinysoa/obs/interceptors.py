@@ -7,8 +7,12 @@ re-exported from :mod:`tinysoa.obs.tracing`.
 
 from __future__ import annotations
 
-from typing import List, Optional
+import math
+import threading
+import time
+from typing import Callable, Dict, List, Optional, Tuple
 
+from tinysoa.core.errors import RateLimitExceededError, ValidationError
 from tinysoa.obs.metrics import MetricsCollector, get_metrics_collector
 from tinysoa.obs.tracing import TracingInterceptor
 from tinysoa.spi.interceptor import Interceptor, InvocationContext, Invoker
@@ -103,9 +107,109 @@ class AuthInterceptor(Interceptor):
         await next_invoker(context)
 
 
+class _TokenBucket:
+    """Thread-safe token bucket shared by all keys of one interceptor."""
+
+    def __init__(self, rate: float, burst: int, clock: Callable[[], float]) -> None:
+        self._rate = rate
+        self._burst = burst
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._state: Dict[Tuple[int, ...], Tuple[float, float]] = {}
+
+    def try_acquire(self, key: Tuple[int, ...]) -> bool:
+        with self._lock:
+            now = self._clock()
+            tokens, last = self._state.get(key, (float(self._burst), now))
+            if now > last:
+                tokens = min(float(self._burst), tokens + (now - last) * self._rate)
+                last = now
+            if tokens >= 1.0:
+                self._state[key] = (tokens - 1.0, last)
+                return True
+            self._state[key] = (tokens, last)
+            return False
+
+
+class RateLimitInterceptor(Interceptor):
+    """Token-bucket rate limiter keyed by service or service.method."""
+
+    def __init__(
+        self,
+        rate: float,
+        burst: Optional[int] = None,
+        per_method: bool = True,
+        priority: int = 6,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)):
+            raise ValidationError("rate must be a positive number of tokens/second")
+        try:
+            rate_value = float(rate)
+        except OverflowError as exc:
+            raise ValidationError(
+                "rate must be a positive finite number of tokens/second"
+            ) from exc
+        if not math.isfinite(rate_value) or rate_value <= 0:
+            raise ValidationError(
+                "rate must be a positive finite number of tokens/second"
+            )
+
+        if burst is None:
+            burst = max(1, math.ceil(rate_value))
+        elif isinstance(burst, bool) or not isinstance(burst, int) or burst < 1:
+            raise ValidationError("burst must be a positive integer")
+        if not isinstance(per_method, bool):
+            raise ValidationError("per_method must be a boolean")
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise ValidationError("interceptor priority must be an integer")
+        if not callable(clock):
+            raise ValidationError("clock must be callable")
+
+        self._rate = rate_value
+        self._burst = burst
+        self._per_method = per_method
+        self._priority = priority
+        self._bucket = _TokenBucket(rate_value, burst, clock)
+
+    @property
+    def priority(self) -> int:
+        return self._priority
+
+    @property
+    def rate(self) -> float:
+        return self._rate
+
+    @property
+    def burst(self) -> int:
+        return self._burst
+
+    @property
+    def per_method(self) -> bool:
+        return self._per_method
+
+    async def intercept(
+        self, context: InvocationContext, next_invoker: Invoker
+    ) -> None:
+        if self._per_method:
+            key: Tuple[int, ...] = (context.service.id, context.method.id)
+        else:
+            key = (context.service.id,)
+        if not self._bucket.try_acquire(key):
+            context.set_error(
+                RateLimitExceededError(
+                    f"rate limit exceeded for "
+                    f"{context.service.name}.{context.method.name}"
+                )
+            )
+            return
+        await next_invoker(context)
+
+
 __all__ = [
     "AuthInterceptor",
     "LoggingInterceptor",
     "MetricsInterceptor",
+    "RateLimitInterceptor",
     "TracingInterceptor",
 ]

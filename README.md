@@ -140,7 +140,7 @@ bus = create_event_bus_from_config(config)   # 按 config.eventbus.kind 选择�
 TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_backoff_s`、
 `reconnect_max_delay_s`、`reconnect_stable_s`、`write_timeout_s`、
 `heartbeat_interval_s`、`heartbeat_timeout_s`、`max_inflight_publishes`、
-`publish_overflow`；超时/背压抛 `UnavailableError`。重连预算只在连接稳定超过
+`publish_overflow`、`shutdown_timeout_s`；超时/背压抛 `UnavailableError`。重连预算只在连接稳定超过
 `reconnect_stable_s`（默认 5s）后重置，单帧消息或控制 ack 都不重置；
 `write_timeout_s` 只限制调用方等待，已写入缓冲的帧仍可能送达，重试可能重复
 （at-least-once）。启用 heartbeat 后，空闲一个 interval 发送 ping，超过
@@ -148,7 +148,9 @@ TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_back
 （`block`/`error`/`drop`）限制并发在途发布，溢出时按策略阻塞、抛
 `UnavailableError` 或丢弃；丢弃次数见 `dropped_publishes`。默认不限并发
 （`max_inflight_publishes=None`）、策略为 `block`；`block` 按 FIFO 移交槽位，
-`stop()` 会唤醒并拒绝仍在等待槽位的发布者。
+`stop()` 会唤醒并拒绝仍在等待槽位的发布者。设置 `shutdown_timeout_s` 后，
+`stop()` 会先等待在途 publish 和正在执行的 handler 完成，超时后再取消并关闭；
+未设置时保持立即取消的旧行为。
 
 以最简的 `InMemoryEventBus` 为例：
 

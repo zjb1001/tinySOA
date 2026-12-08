@@ -51,6 +51,7 @@ class BrokerEventBus(ManagedEventBus):
         publish_overflow: str = "block",
         heartbeat_interval: Optional[float] = None,
         heartbeat_timeout: Optional[float] = None,
+        shutdown_timeout: Optional[float] = None,
     ):
         super().__init__()
         if (
@@ -103,6 +104,9 @@ class BrokerEventBus(ManagedEventBus):
                 raise ValidationError(
                     "heartbeat_timeout must be greater than heartbeat_interval"
                 )
+        if shutdown_timeout is not None:
+            if not _is_finite_number(shutdown_timeout) or shutdown_timeout <= 0:
+                raise ValidationError("shutdown_timeout must be a positive number")
 
         self._stream = stream
         self._name = name
@@ -123,6 +127,12 @@ class BrokerEventBus(ManagedEventBus):
         self._heartbeat_timeout = (
             None if heartbeat_timeout is None else float(heartbeat_timeout)
         )
+        self._shutdown_timeout = (
+            None if shutdown_timeout is None else float(shutdown_timeout)
+        )
+        self._active_handlers = 0
+        self._idle = asyncio.Event()
+        self._idle.set()
         self._reader_task: Optional[asyncio.Task[None]] = None
         self._handlers: Dict[str, List[Subscription]] = {}
         self._started = False
@@ -169,6 +179,20 @@ class BrokerEventBus(ManagedEventBus):
     def heartbeat_timeout(self) -> Optional[float]:
         return self._heartbeat_timeout
 
+    @property
+    def shutdown_timeout(self) -> Optional[float]:
+        return self._shutdown_timeout
+
+    @property
+    def active_handlers(self) -> int:
+        return self._active_handlers
+
+    def _refresh_idle(self) -> None:
+        if self._inflight_publishes == 0 and self._active_handlers == 0:
+            self._idle.set()
+        else:
+            self._idle.clear()
+
     async def start(self) -> None:
         """Open the stream and start the reader/reconnect task."""
         if self._started:
@@ -194,6 +218,16 @@ class BrokerEventBus(ManagedEventBus):
         self._stopping = True
         self._publish_open = False
         self._abort_publish_waiters()
+        if self._shutdown_timeout is not None:
+            try:
+                await asyncio.wait_for(
+                    self._idle.wait(), timeout=self._shutdown_timeout
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "broker shutdown drain timed out after %ss",
+                    self._shutdown_timeout,
+                )
         self._started = False
         reader_task, self._reader_task = self._reader_task, None
         error: Optional[BaseException] = None
@@ -220,9 +254,11 @@ class BrokerEventBus(ManagedEventBus):
         limit = self._max_inflight_publishes
         if limit is None:
             self._inflight_publishes += 1
+            self._refresh_idle()
             return True
         if self._inflight_publishes < limit and not self._publish_waiters:
             self._inflight_publishes += 1
+            self._refresh_idle()
             return True
         if self._publish_overflow == "error":
             raise UnavailableError(f"broker publish queue full (max {limit})")
@@ -253,8 +289,10 @@ class BrokerEventBus(ManagedEventBus):
             if waiter.done():
                 continue
             waiter.set_result(None)
+            self._refresh_idle()
             return  # slot transferred; the in-flight count is unchanged
         self._inflight_publishes -= 1
+        self._refresh_idle()
 
     def _release_publish_slot(self) -> None:
         self._handoff_or_release()
@@ -422,6 +460,8 @@ class BrokerEventBus(ManagedEventBus):
         loop = asyncio.get_running_loop()
         last_inbound = loop.time()
         while True:
+            if self._stopping:
+                return
             interval = self._heartbeat_interval
             if interval is None:
                 line = await self._stream.readline()
@@ -465,6 +505,8 @@ class BrokerEventBus(ManagedEventBus):
                 continue
             handlers = list(self._handlers.get(message.topic, []))
             for subscription in handlers:
+                self._active_handlers += 1
+                self._refresh_idle()
                 try:
                     await subscription.handler(message)
                 except asyncio.CancelledError:
@@ -473,6 +515,9 @@ class BrokerEventBus(ManagedEventBus):
                     logger.exception(
                         "broker event handler failed for topic %s", message.topic
                     )
+                finally:
+                    self._active_handlers -= 1
+                    self._refresh_idle()
             # Handler time is not link idleness: restart the idle clock now so a
             # slow handler cannot make a healthy connection look dead.
             last_inbound = loop.time()

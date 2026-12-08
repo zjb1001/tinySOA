@@ -25,9 +25,10 @@
   重订阅、`reconnect_stable_s`（连接稳定阈值，默认 5s）、`write_timeout_s`
   （有界 drain）、`heartbeat_interval_s` / `heartbeat_timeout_s`（空闲探测与
   半开连接检测）、`max_inflight_publishes` / `publish_overflow`（有界在途发布，
-  block/error/drop）。重连预算仅在连接稳定超过阈值后重置，单帧消息/控制 ack 不重置；
-  write timeout 只约束调用方等待，缓冲帧可能仍送达。超时/背压抛
-  `UnavailableError`；关闭排空语义仍待做。
+  block/error/drop）、`shutdown_timeout_s`（等待在途 publish/handler 后关闭）。
+  重连预算仅在连接稳定超过阈值后重置，单帧消息/控制 ack 不重置；write timeout
+  只约束调用方等待，缓冲帧可能仍送达。超时/背压抛 `UnavailableError`；连接状态
+  观测仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`
@@ -161,7 +162,7 @@
 | `SomeIPEventBus` | ✅ `topology=PEER` + SD/eventgroup 映射；委托 `SomeIPEndpoint` | WSL2 loopback 偶发不稳定 | CI 环境（Linux clean loopback）验证 |
 | `SomeIPMethodInvoker` | ✅ `ServiceInvoker` 实现：SD 发现 + REQUEST/RESPONSE + JSON | 无 field/E2E/TP | Phase 4+ 扩展 |
 | `SomeIPMethodDispatcher` | ✅ server-side method 注册 + RESPONSE/ERROR；复用 `SomeIPServiceInstance` | field 尚未接入 | Phase 4 字段门面 |
-| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout、heartbeat、有界在途发布 | 关闭排空语义未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
+| `TCPEventBus` + `TCPEventBusBroker` | ✅ `topology=BROKER`，`TCPEventBus` 是 `BrokerEventBus + TCPMessageStream` 的薄适配器；支持 connect timeout、reconnect/resubscribe、write timeout、heartbeat、有界在途发布、优雅关闭 drain | 连接状态观测未定义 | Phase 3: 在 [02-core-components](02-core-components.md) 的连接管理抽象下补齐 |
 | `EventMessage` | ✅ | — | — |
 
 ### 2.4 拦截器 (spi/)
@@ -244,7 +245,7 @@
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
 | EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config` 已落地 | 事件-topic 自动绑定待做；custom 嵌套 env/`0/1`/缺失文件仍待收敛 |
-| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect/reconnect/resubscribe + write timeout + heartbeat + 有界在途发布；关闭排空待做 | Phase 3：关闭排空、观测连接状态 |
+| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect/reconnect/resubscribe + write timeout + heartbeat + 有界在途发布 + 关闭 drain | Phase 3：连接状态观测 |
 | 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 
 ---
@@ -284,7 +285,7 @@ Phase 3 (v0.3 — 生产级)
   → SLO 监控 + 告警
   → ServiceStatus 扩展 (DEGRADED/STARTING/STOPPING)
   🟡 eventbus 配置段已落地；事件-topic 自动绑定待做（06 §2）
-  🟡 TCP connect/reconnect/write timeout/heartbeat/有界在途发布已落地；关闭排空待做（02）
+  🟡 TCP connect/reconnect/write timeout/heartbeat/有界在途发布/关闭 drain 已落地；连接状态观测待做（02）
   → timeout/error 指标口径（07）
   → ConnectionManager / 连接池
 

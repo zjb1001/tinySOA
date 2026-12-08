@@ -18,9 +18,6 @@
 
 ## 3. 服务定义（Server）
 
-> 补充：`Event`/`eventgroup` 与 EventBus topic 的绑定规则、以及 `eventbus` 配置段见
-> [14-event-topic-binding.md](14-event-topic-binding.md)。
-
 `@Service` 装饰器将类与元数据绑定，自动生成服务端脚手架。内部封装 `Service` 数据模型构造与传输层初始化。
 
 ```python

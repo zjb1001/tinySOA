@@ -9,8 +9,7 @@
 - [11-local-execution.md](11-local-execution.md)：本地 invoker / registry / 客户端工厂
 - [12-declarative-lifecycle.md](12-declarative-lifecycle.md)：定义/运行时分离、批量启停、loop-safe 锁
 - [13-failure-model.md](13-failure-model.md)：错误层级、重试判定、熔断作用域、取消/补偿/幂等
-- [14-event-topic-binding.md](14-event-topic-binding.md)：事件-topic 绑定、EventBus 配置段
-- [15-tcp-protocol.md](15-tcp-protocol.md)：TCP 连接超时、重连、背压、关闭语义
+- 待补：`14-event-topic-binding`、`15-tcp-protocol`
 
 实现进度与收敛路径以 [implementation-gap.md](implementation-gap.md) 为准。
 

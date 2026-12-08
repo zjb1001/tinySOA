@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、错误分层 + `Method.idempotent` ✅、配置 schema 扩展 ✅；SD 全量发现、实例复用、取消/补偿契约待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、本地执行路径 ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、声明式 loop-safe 锁 + `reset()` + 批量 `start_services/stop_services` ✅、错误分层 + `Method.idempotent` ✅、配置 schema + `eventbus` 段 ✅；SD 全量发现、实例复用、事件-topic 自动绑定、取消/补偿契约待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 
@@ -117,6 +117,25 @@ tinySOA 提供三种事件总线，**换协议栈只需换一个实现**，上�
 | `InMemoryEventBus` | `LOCAL` | 单进程、开发调试、单元测试 | 无 |
 | `BrokerEventBus`（`TCPEventBus` = + `TCPMessageStream`） + `TCPEventBusBroker` | `BROKER` | 多进程、跨机器（中心 broker） | 无 |
 | `SomeIPEventBus` | `PEER` | 车载/嵌入式 SOME/IP 协议（SD 发现，无中心） | pysomeip（`third_party/`） |
+
+配置驱动方式（推荐）：
+
+```yaml
+eventbus:
+  kind: tcp
+  options: {host: 127.0.0.1, port: 8765}
+  bindings: []        # SOME/IP 需要 topic -> service/instance/eventgroup/event id
+```
+
+```python
+from tinysoa.config import ConfigLoader, create_event_bus_from_config
+
+config = ConfigLoader().load(file_path="path/to/app.yaml")
+bus = create_event_bus_from_config(config)   # 按 config.eventbus.kind 选择实现
+```
+
+环境变量支持 `TINYSOA_EVENTBUS_KIND`、`TINYSOA_EVENTBUS_OPTIONS__PORT`、
+`TINYSOA_EVENTBUS_BINDINGS`（JSON list）。
 
 TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_backoff_s`、
 `reconnect_max_delay_s`、`reconnect_stable_s`、`write_timeout_s`；超时/背压抛
@@ -399,7 +418,12 @@ make -C app run                          # 3 单
 make -C app run ARGS="--orders 2 --payment-failures 2"   # 观察 retry
 make -C app dry-run                      # 只校验配置
 make -C app test                         # 端到端测试
+make -C app test-bus-switch              # 只改配置切到 TCP broker
 ```
+
+`app/config/app.tcp.json` 只修改 `custom.eventbus`（`kind=tcp` +
+`auto_start_broker=true`），业务服务代码不变；app 会自行启停验证用 broker，
+并断言 InMemory 与 TCP broker 的业务结果一致。
 
 覆盖声明式 `@Service/@rpc`、依赖感知生命周期、EventBus 门面、自定义拦截器、
 `ServiceProxy` 的 retry/timeout/circuit-breaker、`ConfigLoader` 优先级与
@@ -459,7 +483,8 @@ make -C examples topologies
 - **横切**：拦截器/插件（日志、指标、追踪、Auth）、Retry/Timeout/CircuitBreaker
 - **失败语义**：`BusinessError` / `UnavailableError` / `DecodeError` / `RemoteError`、
   `Method.idempotent`；业务拒绝不重试、不计熔断
-- **配置与观测**：`ConfigLoader` / schema、事件总线工厂、Metrics/Tracing
+- **配置与观测**：`ConfigLoader` / schema（含 `eventbus` 段）、
+  `create_event_bus_from_config`、Metrics/Tracing
 
 策略使用示例：
 ```python

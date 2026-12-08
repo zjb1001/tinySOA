@@ -18,7 +18,7 @@ PYTHONPATH := $(REPO_ROOT):$(REPO_ROOT)/src:$(REPO_ROOT)/third_party/pysomeip/sr
 PYTHON ?= $(shell [ -x "$(REPO_ROOT)/.venv/bin/python" ] && echo "$(REPO_ROOT)/.venv/bin/python" || echo python3)
 ARGS ?=
 
-.PHONY: help run demo demo-retry demo-timeout demo-reject dry-run test validate lint format clean
+.PHONY: help run demo demo-retry demo-timeout demo-reject dry-run test test-bus-switch validate lint format clean
 
 help: ## 显示帮助
 	@echo "TinyMart —— tinySOA 端到端应用案例"
@@ -30,6 +30,7 @@ help: ## 显示帮助
 	@echo "  make demo-reject         库存不足 -> 业务拒绝"
 	@echo "  make dry-run             只校验配置并打印 JSON 计划"
 	@echo "  make test                跑 tests/integration/test_app_order_flow.py"
+	@echo "  make test-bus-switch     配置切换 InMemory -> TCP broker（app 自动启 broker）"
 	@echo "  make validate            lint + test + 跑一次（本地验收基线）"
 	@echo "  make lint                ruff + black（app + 该测试文件）"
 	@echo "  make format              ruff --fix + black"
@@ -63,6 +64,9 @@ dry-run: ## 只校验配置并打印计划
 test: ## 跑该案例的测试
 	@cd $(REPO_ROOT) && PYTHONPATH=$(PYTHONPATH) \
 	  $(PYTHON) -m pytest tests/integration/test_app_order_flow.py -q -p no:cacheprovider
+
+test-bus-switch: ## 配置切换 InMemory -> TCP broker（app 自动启 broker）
+	@cd $(REPO_ROOT) && bash app/scripts/test_bus_switch.sh
 
 validate: lint test ## 本地验收：风格 + 测试 + 一次运行
 	@cd $(REPO_ROOT) && PYTHONPATH=$(PYTHONPATH) \

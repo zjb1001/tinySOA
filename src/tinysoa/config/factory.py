@@ -63,9 +63,9 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
                 else None
             ),
             shutdown_timeout=(
-                config.option_float("shutdown_timeout_s", 5.0, minimum=0.001)
-                if "shutdown_timeout_s" in config.options
-                else None
+                None
+                if config.options.get("shutdown_timeout_s") is None
+                else config.option_float("shutdown_timeout_s", 5.0, minimum=0.001)
             ),
         )
     if config.kind is EventBusKind.SOMEIP:

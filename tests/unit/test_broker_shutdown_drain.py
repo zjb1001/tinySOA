@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from tinysoa.config import EventBusConfig, EventBusKind, create_event_bus
-from tinysoa.core.errors import ValidationError
+from tinysoa.core.errors import StateError, ValidationError
 from tinysoa.eventbus.broker import BrokerEventBus
 from tinysoa.eventbus.message import EventMessage
 from tinysoa.eventbus.stream import MessageStream
@@ -19,6 +19,7 @@ class MessageThenIdleStream(MessageStream):
     def __init__(self) -> None:
         self.never = asyncio.Event()
         self.sent = False
+        self.closed = 0
         self._is_open = False
 
     async def open(self) -> None:
@@ -26,6 +27,7 @@ class MessageThenIdleStream(MessageStream):
 
     async def close(self) -> None:
         self._is_open = False
+        self.closed += 1
 
     def write(self, frame: bytes) -> None:
         return None
@@ -150,6 +152,126 @@ async def test_stop_without_timeout_cancels_handler_immediately() -> None:
     assert cancelled.is_set()
 
 
+async def test_stop_waits_for_all_subscribers_on_topic() -> None:
+    """A transient zero between sequential handlers must not end the drain."""
+    stream = MessageThenIdleStream()
+    first_started = asyncio.Event()
+    first_done = asyncio.Event()
+    second_done = asyncio.Event()
+
+    async def first(_message: EventMessage) -> None:
+        first_started.set()
+        await asyncio.sleep(0.03)
+        first_done.set()
+
+    async def second(_message: EventMessage) -> None:
+        await asyncio.sleep(0.03)
+        second_done.set()
+
+    bus = BrokerEventBus(stream, shutdown_timeout=1.0)
+    await bus.start()
+    bus.subscribe("demo.topic", first)
+    bus.subscribe("demo.topic", second)
+    await asyncio.wait_for(first_started.wait(), timeout=1.0)
+
+    await bus.stop()
+    assert first_done.is_set()
+    assert second_done.is_set()
+
+
+async def test_stop_handles_handler_exception() -> None:
+    stream = MessageThenIdleStream()
+    started = asyncio.Event()
+
+    async def handler(_message: EventMessage) -> None:
+        started.set()
+        raise RuntimeError("boom")
+
+    bus = BrokerEventBus(stream, shutdown_timeout=1.0)
+    await bus.start()
+    bus.subscribe("demo.topic", handler)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+
+    await bus.stop()
+    assert bus.active_handlers == 0
+
+
+async def test_stop_with_timeout_and_no_work_returns_fast() -> None:
+    bus = BrokerEventBus(MessageThenIdleStream(), shutdown_timeout=1.0)
+    await bus.start()
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 0.2
+    await bus.stop()
+    assert loop.time() < deadline
+
+
+async def test_publish_rejected_while_stop_is_draining() -> None:
+    stream = MessageThenIdleStream()
+    started = asyncio.Event()
+
+    async def handler(_message: EventMessage) -> None:
+        started.set()
+        await asyncio.sleep(0.1)
+
+    bus = BrokerEventBus(stream, shutdown_timeout=1.0)
+    await bus.start()
+    bus.subscribe("demo.topic", handler)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+
+    stop_task = asyncio.create_task(bus.stop())
+    await asyncio.sleep(0.01)
+    with pytest.raises(StateError):
+        await bus.publish(_message())
+    await stop_task
+
+
+async def test_cancelled_stop_still_closes_transport() -> None:
+    stream = MessageThenIdleStream()
+    started = asyncio.Event()
+
+    async def handler(_message: EventMessage) -> None:
+        started.set()
+        await asyncio.sleep(1)
+
+    bus = BrokerEventBus(stream, shutdown_timeout=5.0)
+    await bus.start()
+    bus.subscribe("demo.topic", handler)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+
+    stop_task = asyncio.create_task(bus.stop())
+    await asyncio.sleep(0.01)
+    stop_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stop_task
+    assert stream.closed >= 1
+
+
+async def test_stop_is_bounded_when_handler_swallows_cancellation() -> None:
+    stream = MessageThenIdleStream()
+    started = asyncio.Event()
+
+    async def handler(_message: EventMessage) -> None:
+        started.set()
+        try:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.2)
+            raise
+
+    bus = BrokerEventBus(stream, shutdown_timeout=0.05)
+    await bus.start()
+    bus.subscribe("demo.topic", handler)
+    await asyncio.wait_for(started.wait(), timeout=1.0)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 0.5
+    await bus.stop()
+    assert loop.time() < deadline
+    # Let the abandoned reader finish its swallowed cancellation.
+    await asyncio.sleep(0.25)
+
+
 async def test_stop_waits_for_inflight_publish() -> None:
     stream = GatedDrainStream()
     bus = BrokerEventBus(
@@ -219,6 +341,18 @@ def test_factory_maps_shutdown_timeout() -> None:
 
 def test_factory_default_disables_drain_wait() -> None:
     bus = create_event_bus(EventBusConfig(kind=EventBusKind.TCP))
+
+    assert isinstance(bus, BrokerEventBus)
+    assert bus.shutdown_timeout is None
+
+
+def test_factory_accepts_explicit_null_shutdown_timeout() -> None:
+    bus = create_event_bus(
+        EventBusConfig(
+            kind=EventBusKind.TCP,
+            options={"shutdown_timeout_s": None},
+        )
+    )
 
     assert isinstance(bus, BrokerEventBus)
     assert bus.shutdown_timeout is None

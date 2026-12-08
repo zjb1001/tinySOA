@@ -131,6 +131,7 @@ class BrokerEventBus(ManagedEventBus):
             None if shutdown_timeout is None else float(shutdown_timeout)
         )
         self._active_handlers = 0
+        self._publish_epoch = 0
         self._idle = asyncio.Event()
         self._idle.set()
         self._reader_task: Optional[asyncio.Task[None]] = None
@@ -218,37 +219,62 @@ class BrokerEventBus(ManagedEventBus):
         self._stopping = True
         self._publish_open = False
         self._abort_publish_waiters()
-        if self._shutdown_timeout is not None:
-            try:
-                await asyncio.wait_for(
-                    self._idle.wait(), timeout=self._shutdown_timeout
-                )
-            except asyncio.TimeoutError:
-                logger.warning(
-                    "broker shutdown drain timed out after %ss",
-                    self._shutdown_timeout,
-                )
-        self._started = False
         reader_task, self._reader_task = self._reader_task, None
         error: Optional[BaseException] = None
-        if reader_task is not None:
-            reader_task.cancel()
-            try:
-                await reader_task
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:
-                # Finish cleanup, then surface an unexpected reader failure
-                # instead of silently converting it into "stopped".
-                error = exc
-        await self._stream.close()
-        self._handlers.clear()
-        self._clear_registrations()
-        self._stopping = False
+        try:
+            if self._shutdown_timeout is not None:
+                loop = asyncio.get_running_loop()
+                deadline = loop.time() + self._shutdown_timeout
+                while self._inflight_publishes or self._active_handlers:
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        logger.warning(
+                            "broker shutdown drain timed out after %ss",
+                            self._shutdown_timeout,
+                        )
+                        break
+                    try:
+                        await asyncio.wait_for(self._idle.wait(), timeout=remaining)
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "broker shutdown drain timed out after %ss",
+                            self._shutdown_timeout,
+                        )
+                        break
+        finally:
+            self._started = False
+            if reader_task is not None:
+                reader_task.cancel()
+                grace = (
+                    self._shutdown_timeout
+                    if self._shutdown_timeout is not None
+                    else 1.0
+                )
+                try:
+                    await asyncio.wait_for(reader_task, timeout=grace)
+                except asyncio.CancelledError:
+                    pass
+                except asyncio.TimeoutError:
+                    logger.warning("broker reader did not stop within %ss", grace)
+                except Exception as exc:
+                    # Finish cleanup, then surface an unexpected reader failure
+                    # instead of silently converting it into "stopped".
+                    error = exc
+            await self._stream.close()
+            self._handlers.clear()
+            self._clear_registrations()
+            self._stopping = False
+            if self._inflight_publishes or self._active_handlers:
+                # Work abandoned past the drain deadline: neutralise the
+                # accounting so a later start()/stop() does not inherit it.
+                self._publish_epoch += 1
+                self._inflight_publishes = 0
+                self._active_handlers = 0
+                self._refresh_idle()
         if error is not None:
             raise error
 
-    async def _acquire_publish_slot(self) -> bool:
+    async def _acquire_publish_slot(self, epoch: int) -> bool:
         if not self._publish_open:
             raise StateError("BrokerEventBus is stopping")
         limit = self._max_inflight_publishes
@@ -274,7 +300,7 @@ class BrokerEventBus(ManagedEventBus):
         except asyncio.CancelledError:
             if waiter.done() and not waiter.cancelled():
                 # The slot was handed to us before cancellation: pass it on.
-                self._handoff_or_release()
+                self._handoff_or_release(epoch)
             else:
                 try:
                     self._publish_waiters.remove(waiter)
@@ -283,7 +309,9 @@ class BrokerEventBus(ManagedEventBus):
             raise
         return True
 
-    def _handoff_or_release(self) -> None:
+    def _handoff_or_release(self, epoch: int) -> None:
+        if epoch != self._publish_epoch:
+            return  # accounting was reset by a timed-out shutdown
         while self._publish_waiters:
             waiter = self._publish_waiters.popleft()
             if waiter.done():
@@ -294,8 +322,8 @@ class BrokerEventBus(ManagedEventBus):
         self._inflight_publishes -= 1
         self._refresh_idle()
 
-    def _release_publish_slot(self) -> None:
-        self._handoff_or_release()
+    def _release_publish_slot(self, epoch: int) -> None:
+        self._handoff_or_release(epoch)
 
     def _abort_publish_waiters(self) -> None:
         while self._publish_waiters:
@@ -311,14 +339,15 @@ class BrokerEventBus(ManagedEventBus):
         policy queues waiters FIFO and hands released slots to the oldest one.
         """
         stream = self._require_stream()
-        if not await self._acquire_publish_slot():
+        epoch = self._publish_epoch
+        if not await self._acquire_publish_slot(epoch):
             return
         try:
             frame = {"action": "publish", "message": message.to_dict()}
             stream.write(json.dumps(frame).encode("utf-8") + b"\n")
             await self._drain(label="publish")
         finally:
-            self._release_publish_slot()
+            self._release_publish_slot(epoch)
 
     async def _drain(self, *, label: str) -> None:
         """Wait for the stream to flush, optionally bounded by ``write_timeout``.
@@ -489,6 +518,10 @@ class BrokerEventBus(ManagedEventBus):
                         ) from exc
                     continue
             if not line:
+                return
+            if self._stopping:
+                # Shutdown started while this read was pending: do not start
+                # new handler work.
                 return
             self._inbound_seen = True
             last_inbound = loop.time()

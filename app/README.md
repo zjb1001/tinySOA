@@ -258,7 +258,7 @@ bash .claude/scripts/test_gate.sh --integration
 | 4 | `Config` schema 无 `eventbus` 段 | `src/tinysoa/config/schema.py` 的 `Config` 字段 | 放 `custom.eventbus`，在 [common/settings.py](common/settings.py) 校验 |
 | 5 | 环境变量只能覆盖扁平 `custom.<key>` | `src/tinysoa/config/loader.py:101-102` 按 `_` 切分 section/field | 应用**不**用扁平键覆盖嵌套配置（否则 env 会反向覆盖 CLI）；改用 JSON/CLI override |
 | 6 | `ConfigLoader` 把 `"0"/"1"` 先转布尔 | `src/tinysoa/config/loader.py` 的 `_parse_value` | 整数设置拒绝 bool；0 用 JSON/CLI |
-| 7 | `RetryPolicy` 对非重试异常也抛 `RetryError` | `src/tinysoa/policies/retry.py:50` | `_classify_failure()` 沿 `__cause__` 链找类型 |
+| 7 | ~~`RetryPolicy` 对非重试异常也抛 `RetryError`~~ ✅ 已修复 | `src/tinysoa/policies/retry.py`：不可重试异常原样抛出 | `_classify_failure()` 仍处理可重试耗尽后的 `RetryError` |
 | 8 | Timeout 是 `tinysoa.policies.timeout.TimeoutError`，不是内建 | `src/tinysoa/policies/timeout.py:7` | 别名用于分类；非幂等 `charge` 不把 timeout 加入 `retry_on` |
 | 9 | CircuitBreaker 在 retry 循环内层，且跨订单累积 | `src/tinysoa/runtime/proxy.py` + `policies/circuit_breaker.py` | 业务拒绝返回 dict；阈值 `max(10, max_attempts+1)`；连续失败多单后按设计打开 |
 | 10 | 声明式描述符仍是类级全局，`instance` 在 stop 后保留 | `src/tinysoa/declarative.py` 的类级 metadata | 框架已提供 loop-safe 锁 + `reset()`；app 每次注入新实例，测试不再固定 module loop |

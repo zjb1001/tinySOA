@@ -79,6 +79,24 @@ async def test_retry_never_retries_business_error() -> None:
     assert attempts == 1
 
 
+async def test_retry_reraises_non_retryable_original() -> None:
+    attempts = 0
+
+    async def fail() -> None:
+        nonlocal attempts
+        attempts += 1
+        raise KeyError("not retryable")
+
+    with pytest.raises(KeyError, match="not retryable"):
+        await RetryPolicy(
+            max_attempts=3,
+            retry_on=(ValueError,),
+            backoff=lambda _attempt: 0.0,
+        ).run(fail)
+
+    assert attempts == 1
+
+
 async def test_retry_still_retries_generic_error() -> None:
     attempts = 0
 

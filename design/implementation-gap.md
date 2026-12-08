@@ -243,7 +243,7 @@
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
 | EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config` 已落地 | 事件-topic 自动绑定待做；custom 嵌套 env/`0/1`/缺失文件仍待收敛 |
-| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect/reconnect/resubscribe + write timeout；heartbeat/有界发送队列待做 | Phase 3：heartbeat、队列背压、观测连接状态 |
+| TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect/reconnect/resubscribe + write timeout + 有界在途发布；heartbeat/关闭排空待做 | Phase 3：heartbeat、关闭排空、观测连接状态 |
 | 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 
 ---

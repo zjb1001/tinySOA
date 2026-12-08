@@ -47,9 +47,9 @@ def create_event_bus(config: EventBusConfig) -> ManagedEventBus:
             ),
             write_timeout=write_timeout,
             max_inflight_publishes=(
-                config.option_int("max_inflight_publishes", 1, minimum=1)
-                if "max_inflight_publishes" in config.options
-                else None
+                None
+                if config.options.get("max_inflight_publishes") is None
+                else config.option_int("max_inflight_publishes", 1, minimum=1)
             ),
             publish_overflow=config.option_str("publish_overflow", "block"),
         )

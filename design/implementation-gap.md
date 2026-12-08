@@ -19,8 +19,9 @@
   `RetryError` 仅用于可重试耗尽；`CircuitBreaker` 不计业务错误。取消/补偿契约仍待做。
 - **TCP 连接管理（2026-12）**：`TCPMessageStream` / `TCPEventBus` 支持
   `connect_timeout_s`（配置工厂默认 2s）、`reconnect_attempts` + 指数退避 +
-  重订阅、`write_timeout_s`（有界 drain）。超时/背压抛 `UnavailableError`；
-  heartbeat 与有界发送队列仍待做。
+  重订阅、`write_timeout_s`（有界 drain）。重连预算仅在成功投递事件后重置，
+  控制 ack 不重置；write timeout 只约束调用方等待，缓冲帧可能仍送达。
+  超时/背压抛 `UnavailableError`；heartbeat 与有界发送队列仍待做。
 - **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
   （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
   （inline type + options）、`codec`（request/response）、`registry`

@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from tinysoa.config import EventBusConfig, EventBusKind, create_event_bus
-from tinysoa.core.errors import UnavailableError
+from tinysoa.core.errors import UnavailableError, ValidationError
 from tinysoa.eventbus.broker import BrokerEventBus
 from tinysoa.eventbus.message import EventMessage
 from tinysoa.eventbus.stream import MessageStream
@@ -72,6 +72,43 @@ class ClosingStream(MessageStream):
         return None
 
     async def readline(self) -> bytes:
+        await asyncio.sleep(0)
+        return b""
+
+
+class AckThenCloseStream(MessageStream):
+    """Emit a control ack on every connection, then report EOF.
+
+    Models a broker that accepts the resubscribe, acknowledges it, and then
+    drops the connection.  Control acks must not be mistaken for healthy
+    traffic.
+    """
+
+    def __init__(self) -> None:
+        self.opened = 0
+        self.writes: list[bytes] = []
+        self._is_open = False
+        self._acked = False
+
+    async def open(self) -> None:
+        if not self._is_open:
+            self._is_open = True
+            self.opened += 1
+            self._acked = False
+
+    async def close(self) -> None:
+        self._is_open = False
+
+    def write(self, frame: bytes) -> None:
+        self.writes.append(frame)
+
+    async def drain(self) -> None:
+        return None
+
+    async def readline(self) -> bytes:
+        if not self._acked:
+            self._acked = True
+            return b'{"type":"subscribed","topic":"demo.topic"}\n'
         await asyncio.sleep(0)
         return b""
 
@@ -186,3 +223,88 @@ def test_factory_passes_reconnect_and_write_options() -> None:
     assert isinstance(bus, BrokerEventBus)
     assert bus.reconnect_attempts == 2
     assert bus.write_timeout == 0.5
+
+
+async def test_control_acks_do_not_reset_reconnect_budget() -> None:
+    """A subscribed client must not reconnect forever on subscribed acks."""
+    stream = AckThenCloseStream()
+    bus = BrokerEventBus(
+        stream,
+        reconnect_attempts=2,
+        reconnect_backoff=0.001,
+        reconnect_max_delay=0.001,
+    )
+    await bus.start()
+
+    async def handler(_message: EventMessage) -> None:
+        return None
+
+    bus.subscribe("demo.topic", handler)
+    await _wait_until(lambda: stream.opened >= 3)
+
+    # Old code reset the budget on any frame, so the tight loop kept opening
+    # new connections long past the configured limit.
+    await asyncio.sleep(0.05)
+    assert stream.opened == 3
+    assert not bus.is_started
+
+    await bus.stop()
+
+
+async def test_reconnect_attempts_zero_is_one_shot() -> None:
+    stream = ClosingStream()
+    bus = BrokerEventBus(stream)
+    await bus.start()
+
+    await _wait_until(lambda: not bus.is_started)
+    await asyncio.sleep(0.02)
+    assert stream.opened == 1
+
+    await bus.stop()
+
+
+async def test_start_during_backoff_does_not_spawn_second_reader() -> None:
+    stream = ControlledStream()
+    bus = BrokerEventBus(
+        stream,
+        reconnect_attempts=2,
+        reconnect_backoff=10.0,
+        reconnect_max_delay=10.0,
+    )
+    await bus.start()
+    reader = bus._reader_task
+    assert reader is not None
+
+    stream.disconnect.set()
+    await _wait_until(lambda: not bus.is_started)
+    await bus.start()
+
+    assert bus._reader_task is reader
+    assert stream.opened == 1  # still in backoff; no second open
+
+    await bus.stop()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"reconnect_attempts": -1},
+        {"reconnect_attempts": True},
+        {"reconnect_backoff": float("nan")},
+        {"reconnect_max_delay": -0.1},
+        {"write_timeout": 0},
+    ],
+)
+def test_invalid_options_are_rejected(kwargs: dict) -> None:  # type: ignore[type-arg]
+    with pytest.raises(ValidationError):
+        BrokerEventBus(ClosingStream(), **kwargs)
+
+
+def test_factory_rejects_negative_reconnect_attempts() -> None:
+    with pytest.raises(ValidationError):
+        create_event_bus(
+            EventBusConfig(
+                kind=EventBusKind.TCP,
+                options={"reconnect_attempts": -1},
+            )
+        )

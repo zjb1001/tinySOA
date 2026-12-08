@@ -197,7 +197,7 @@
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
 | `ConfigLoader` | ✅ 多源加载 + 深合并；新段 env 映射（`TINYSOA_*`） | 无版本/灰度/热更新 | Phase 3 |
-| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry + `eventbus` | 嵌套 custom env 无映射；custom 的 `0/1` 与缺失文件行为未明 | Phase 2/3: [06](06-configuration.md) §2 已对齐；版本/灰度 Phase 3 |
+| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry + `eventbus`；嵌套 `custom.*` env（`__`）、JSON-first 值、缺失/非法文件报错、`0/1` 整数字段 | 版本/灰度/热更新 | Phase 3：版本、灰度、热更新 |
 | `EventBusSettings` | ✅ `eventbus.kind/options/bindings` + `TINYSOA_EVENTBUS_*` | 事件-topic 自动绑定、配置到发布/订阅的自动注册待做 | Phase 2/3 |
 | `ConfigVersion` / `ConfigChange` | ❌ | — | Phase 3 |
 | `CanaryConfigDeployment` | ❌ | — | Phase 3 |
@@ -245,7 +245,7 @@
 | 声明式运行时作用域 | [04](04-lifecycle.md)；[03](03-api-design.md) §3 | loop-safe 锁、`reset()`、批量 `start_services/stop_services` 已落地；类级 instance/status 与实例复用待做 | Phase 2：定义/运行时分离；stop 后实例复用语义；测试已可用默认 function loop |
 | 失败 / 取消 / 幂等 | [03](03-api-design.md) §6；[05](05-interceptors-plugins.md) §2.4 | `BusinessError`/`idempotent`/`RetryError` 语义已落地；取消/补偿契约、幂等自动驱动 retry 待做 | Phase 2/3：取消契约与指标口径在 07 定义 |
 | 事件-topic 绑定 | [03](03-api-design.md) §3；[06](06-configuration.md) §2 | `@Service(events=...)` 与 bus topic 两套命名；无绑定表 | Phase 2/3：单一绑定表；publisher/subscriber 同源；不一致在加载期报错 |
-| EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config` 已落地 | 事件-topic 自动绑定待做；custom 嵌套 env/`0/1`/缺失文件仍待收敛 |
+| EventBus 配置 | [06](06-configuration.md) §2 | ✅ `eventbus` 段、`TINYSOA_EVENTBUS_*`、`create_event_bus_from_config`；custom 嵌套 env/`0/1`/缺失文件已收敛 | 事件-topic 自动绑定待做 |
 | TCP 连接管理 | [02](02-core-components.md) 连接管理；[07](07-monitoring-tracing.md) | ✅ connect/reconnect/resubscribe + write timeout + heartbeat + 有界在途发布 + 关闭 drain + 连接状态观测 | Phase 3：指标导出、连接池 |
 | 文档示例对齐 | [08](08-best-practices.md)；§4 | 示例 API 为设计目标但未标注 | 持续：示例可运行或标注“目标形态” |
 

@@ -495,6 +495,9 @@ class Config:
         self.registry.validate()
         self.eventbus.validate()
 
+        if not isinstance(self.custom, Mapping):
+            raise ValidationError("custom config must be a mapping")
+
         if self.service is not None:
             self.service.validate()
         if not isinstance(self.interceptors, list):
@@ -571,7 +574,13 @@ class Config:
             raise ValidationError("interceptors must be a list")
         interceptors = [InterceptorConfig.from_dict(item) for item in interceptors_data]
 
-        custom = data.get("custom") or {}
+        custom_data = data.get("custom")
+        if custom_data is None:
+            custom: Dict[str, Any] = {}
+        elif isinstance(custom_data, Mapping):
+            custom = dict(custom_data)
+        else:
+            raise ValidationError("custom config must be a mapping")
 
         return cls(
             services=services,

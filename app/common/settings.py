@@ -83,11 +83,9 @@ def catalog_from_config(config: Config) -> Dict[str, CatalogItem]:
 def payment_settings_from_config(config: Config) -> PaymentSettings:
     """Parse ``custom.payment`` fault-injection settings.
 
-    Only nested keys are read.  ``ConfigLoader`` maps environment variables to
-    flat ``custom.<key>`` entries, which cannot express ``custom.payment.*``;
-    honouring them here would let a flat env key override a CLI ``--payment-*``
-    value and invert the documented precedence.  Use JSON/CLI overrides for
-    these app-specific settings.
+    ``ConfigLoader`` maps ``TINYSOA_CUSTOM_PAYMENT__TIMEOUT_MS`` to
+    ``custom.payment.timeout_ms``.  CLI ``--payment-*`` values are applied as
+    overrides after env, so they still win over environment settings.
     """
     entry = dict(_require_mapping(config.custom.get("payment", {}), "custom.payment"))
     timeout_raw = entry.get("timeout_ms")

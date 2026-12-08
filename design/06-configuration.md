@@ -32,6 +32,18 @@ logging:
   format: json
 ```
 
+> **实现状态 (2026-12)**：`service` / `network` / `client` / `interceptors` /
+> `codec` / `registry` 六段已在 `tinysoa.config.schema` 落地，并与已有的
+> `services` / `runtime` / `logging` / `observability` 并存。落地细节：
+> - 环境变量实际前缀是 `TINYSOA_`（本文档目标写法为 `TINY_SOA_`），校验错误类型是
+>   `ValidationError`（目标为 `ConfigurationError`）。
+> - `service`（单个 SOME/IP 身份，`service_id`/`instance_id`/`version`）与
+>   `services`（历史的多服务列表）是两个概念；`version` 在前者是 `(major, minor)`
+>   元组，在后者是 semver 字符串。
+> - `client.timeout_ms` 单位是毫秒；`interceptors` 与 `service` 仅支持文件/override
+>   来源；列表型配置在合并时整体替换，不做逐项合并。
+> - 版本管理、灰度与热更新仍属于 Phase 3。
+
 ## 3. 来源与优先级
 
 1. 默认配置（内置）

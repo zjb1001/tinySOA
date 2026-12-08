@@ -21,6 +21,13 @@ class ConfigLoader:
 
     ENV_PREFIX = "TINYSOA_"
 
+    # Fields that must be parsed as integers (``0`` must stay ``0``, not
+    # ``False``, and hex literals are accepted).
+    _ENV_INT_FIELDS = {
+        "client": frozenset({"timeout_ms", "retries"}),
+        "registry": frozenset({"cleanup_interval_s", "heartbeat_timeout_s"}),
+    }
+
     def __init__(self):
         self._config: Optional[Config] = None
 
@@ -73,6 +80,10 @@ class ConfigLoader:
             "runtime": {},
             "logging": {},
             "observability": {},
+            "network": {},
+            "client": {},
+            "codec": {},
+            "registry": {},
             "custom": {},
         }
 
@@ -91,11 +102,23 @@ class ConfigLoader:
             field = "_".join(parts[1:])
 
             if section in config_data:
-                # Try to parse as int, float, bool, or keep as string
-                parsed_value = self._parse_value(value)
-                config_data[section][field] = parsed_value
+                config_data[section][field] = self._parse_env_value(
+                    section, field, value
+                )
 
         return config_data
+
+    def _parse_env_value(self, section: str, field: str, value: str) -> Any:
+        """Parse an env value, coercing known numeric fields to ints."""
+        if field in self._ENV_INT_FIELDS.get(section, frozenset()):
+            try:
+                return int(value, 0)
+            except ValueError as exc:
+                raise ValidationError(
+                    f"Environment variable for {section}.{field} "
+                    f"must be an integer, got {value!r}"
+                ) from exc
+        return self._parse_value(value)
 
     def _parse_value(self, value: str) -> Any:
         """Parse environment variable value to appropriate type."""

@@ -2,10 +2,16 @@
 
 > 设计→实现映射的唯一信息源。设计文档本身保持独立，仅描述目标架构（What & Why）。本文档描述当前代码实现了什么、如何逐步收敛到设计目标、以及架构决策记录。
 
-**最后更新**: 2026-12-01
+**最后更新**: 2026-12-08
 
 ## 0. 近期进展 (2026-11 / 2026-12)
 
+- **Config schema 扩展**：`Config` 新增 `service`（SOME/IP 身份）、`network`
+  （bind/multicast）、`client`（timeout_ms/retries/lb_policy）、`interceptors`
+  （inline type + options）、`codec`（request/response）、`registry`
+  （cleanup/heartbeat 间隔）六段，保持 `services/runtime/logging/observability`
+  兼容。`ConfigLoader.load_from_env` 支持新段，新段整数字段不再把 `0/1` 误判为
+  bool；未知嵌套字段统一抛 `ValidationError`。
 - **声明式 eventgroup + 传输绑定**：新增 `eventgroup(id=..., events=[...])` 与
   `SomeIPBind`；`@Service.start(bind=...)` 通过 `SomeIPService` / `SomeIPEndpoint`
   建立传输。publisher 自动注册 `@rpc` METHOD 与 eventgroup，实例侧
@@ -162,8 +168,8 @@
 
 | 设计组件 | 实现状态 | 差距 | 收敛路径 |
 |---------|---------|------|---------|
-| `ConfigLoader` | ✅ 多源加载 + 合并 | 设计中的 YAML 结构不同 | Phase 2: 扩展 schema 以匹配设计结构 |
-| `Config` schema | ✅ services/runtime/logging/observability | 设计中还有 network/client/interceptors/codec | Phase 2: 扩展字段 |
+| `ConfigLoader` | ✅ 多源加载 + 深合并；新段 env 映射（`TINYSOA_*`） | 无版本/灰度/热更新 | Phase 3 |
+| `Config` schema | ✅ services/runtime/logging/observability + service/network/client/interceptors/codec/registry | 设计中的版本管理与灰度未实现 | Phase 3 |
 | `ConfigVersion` / `ConfigChange` | ❌ | — | Phase 3 |
 | `CanaryConfigDeployment` | ❌ | — | Phase 3 |
 | 配置热更新 | ⚠️ `reload()` 为桩代码 | — | Phase 3 |
@@ -216,7 +222,7 @@ Phase 2 (v0.2 — 收敛目标)
   ✅ 声明式 eventgroup + start(bind=...) SOME/IP 传输绑定 (2026-12)
   ✅ ServiceProxy → 基于 ServiceInvoker + 拦截器 + 重试/超时/熔断 (2026-11)
   → SOME/IP SD 集成 → 分布式服务发现
-  → Config schema 扩展 → 匹配设计 YAML 结构
+  ✅ Config schema 扩展 → 匹配设计 YAML 结构 (2026-12)
   ✅ DependencyResolver → 拓扑排序 + 分层 + 环检测 (2026-11)
   → 策略与 InterceptorChain 集成
 

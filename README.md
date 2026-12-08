@@ -11,7 +11,7 @@ tinySOA 是一个基于设计文档（见仓库 design/ 目录）的轻量服务
 | 阶段 | 状态 | 已落地 / 下一步 |
 |---|---|---|
 | Phase 1 | ✅ | EventBus ABC + 三种实现、Container/Lifecycle、拦截器、策略、观测、配置 |
-| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅；SD 全量发现、配置 schema 扩展待做 |
+| Phase 2 | 🚧 | 依赖感知生命周期 ✅、ServiceProxy ✅、控制面事件 ✅、`@Service` / `@rpc` ✅、`eventgroup` + SOME/IP 传输绑定 ✅、配置 schema 扩展 ✅；SD 全量发现待做 |
 | Phase 3 | 🚧 | HealthMonitor ✅；三方法拦截器、Prometheus/Jaeger 导出、ConfigVersion/灰度、SLO 待做 |
 | Phase 4 | ⏳ | 插件自动发现、CLI、TLS、性能基准 |
 

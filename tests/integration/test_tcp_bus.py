@@ -160,5 +160,112 @@ class TestTCPHeartbeat:
             await server.wait_closed()
 
 
+class TestTCPConnectionObservability:
+    async def test_state_and_reconnect_count_across_broker_restart(self) -> None:
+        broker = TCPEventBusBroker(host="127.0.0.1", port=0)
+        broker.start()
+        port = broker.port
+        bus = TCPEventBus(
+            host="127.0.0.1",
+            port=port,
+            connect_timeout=1.0,
+            reconnect_attempts=20,
+            reconnect_backoff=0.02,
+            reconnect_max_delay=0.05,
+        )
+        restarted: TCPEventBusBroker | None = None
+        try:
+            await bus.start()
+            assert bus.connection_state == "connected"
+            assert bus.is_connected
+            assert bus.reconnect_count == 0
+            assert bus.last_error is None
+
+            broker.stop()
+            await _wait_until(
+                lambda: bus.connection_state == "connecting"
+                and bus.last_error is not None,
+                timeout=2.0,
+            )
+            assert not bus.is_connected
+            assert bus.last_error is not None
+
+            restarted = TCPEventBusBroker(host="127.0.0.1", port=port)
+            restarted.start()
+            await _wait_until(
+                lambda: bus.connection_state == "connected"
+                and bus.reconnect_count >= 1,
+                timeout=5.0,
+            )
+            assert bus.is_connected
+            assert bus.last_error is None
+        finally:
+            await bus.stop()
+            if restarted is not None:
+                restarted.stop()
+            broker.stop()
+
+        assert bus.connection_state == "stopped"
+        assert not bus.is_connected
+
+    async def test_heartbeat_timeout_is_observable_and_recovers(self) -> None:
+        writers: set[asyncio.StreamWriter] = set()
+
+        async def _silent(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
+            writers.add(writer)
+            try:
+                await reader.read()
+            finally:
+                writer.close()
+
+        server = await asyncio.start_server(_silent, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        bus = TCPEventBus(
+            host="127.0.0.1",
+            port=port,
+            connect_timeout=1.0,
+            reconnect_attempts=20,
+            reconnect_backoff=0.02,
+            reconnect_max_delay=0.05,
+            heartbeat_interval=0.05,
+            heartbeat_timeout=0.25,
+        )
+        try:
+            await bus.start()
+            assert bus.connection_state == "connected"
+
+            await _wait_until(
+                lambda: bus.last_error is not None
+                and "heartbeat timed out" in bus.last_error,
+                timeout=2.0,
+            )
+            assert not bus.is_connected
+
+            await _wait_until(
+                lambda: bus.connection_state == "connected"
+                and bus.reconnect_count >= 1,
+                timeout=5.0,
+            )
+            assert bus.is_connected
+            assert bus.last_error is None
+        finally:
+            await bus.stop()
+            for writer in writers:
+                writer.close()
+            server.close()
+            await server.wait_closed()
+
+
+async def _wait_until(predicate, timeout: float = 1.0) -> None:  # type: ignore[no-untyped-def]
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not predicate():
+        if loop.time() >= deadline:
+            raise AssertionError("condition not met before timeout")
+        await asyncio.sleep(0.005)
+
+
 async def _noop_handler(_message: EventMessage) -> None:
     return None

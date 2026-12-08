@@ -138,11 +138,39 @@ class BrokerEventBus(ManagedEventBus):
         self._handlers: Dict[str, List[Subscription]] = {}
         self._started = False
         self._stopping = False
+        self._connecting = False
         self._inbound_seen = False
+        self._reconnect_count = 0
+        self._last_error: Optional[str] = None
 
     @property
     def is_started(self) -> bool:
         return self._started
+
+    @property
+    def is_connected(self) -> bool:
+        return self._started and not self._stopping
+
+    @property
+    def connection_state(self) -> str:
+        """Return ``stopped``, ``connecting``, ``connected`` or ``stopping``."""
+        if self._stopping:
+            return "stopping"
+        if self._started:
+            return "connected"
+        if self._connecting or (
+            self._reader_task is not None and not self._reader_task.done()
+        ):
+            return "connecting"
+        return "stopped"
+
+    @property
+    def reconnect_count(self) -> int:
+        return self._reconnect_count
+
+    @property
+    def last_error(self) -> Optional[str]:
+        return self._last_error
 
     @property
     def reconnect_attempts(self) -> int:
@@ -203,9 +231,18 @@ class BrokerEventBus(ManagedEventBus):
             # degraded, not stopped.  Starting a second reader would clobber
             # ``_reader_task`` and leave an orphan reading the same stream.
             return
-        await self._stream.open()
         self._stopping = False
         self._publish_open = True
+        self._reconnect_count = 0
+        self._last_error = None
+        self._connecting = True
+        try:
+            await self._stream.open()
+        except Exception as exc:
+            self._last_error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            self._connecting = False
         self._started = True
         self._reader_task = asyncio.create_task(
             self._run(),
@@ -420,11 +457,13 @@ class BrokerEventBus(ManagedEventBus):
         # handlers survived an earlier run (start() again without stop()), the
         # new connection must resubscribe them.
         first_connection = not bool(self._handlers)
+        had_connection = False
         while not self._stopping:
             connected_at: Optional[float] = None
             uptime = 0.0
             try:
                 await self._stream.open()
+                self._last_error = None
                 self._started = True
                 # Mark the connection usable before resubscribing so a
                 # concurrent unsubscribe() still reaches the wire.
@@ -432,11 +471,17 @@ class BrokerEventBus(ManagedEventBus):
                 if not first_connection:
                     await self._resubscribe()
                 first_connection = False
+                if had_connection:
+                    self._reconnect_count += 1
+                had_connection = True
                 self._inbound_seen = False
                 await self._read_until_closed()
+                if not self._stopping:
+                    self._last_error = "connection closed by peer"
             except asyncio.CancelledError:
                 raise
             except (OSError, ValueError, EOFError, UnavailableError) as exc:
+                self._last_error = f"{type(exc).__name__}: {exc}"
                 logger.warning("broker connection lost: %s", exc)
             finally:
                 if connected_at is not None:

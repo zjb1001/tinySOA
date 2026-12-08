@@ -150,7 +150,10 @@ TCP 客户端支持 `connect_timeout_s`、`reconnect_attempts`、`reconnect_back
 （`max_inflight_publishes=None`）、策略为 `block`；`block` 按 FIFO 移交槽位，
 `stop()` 会唤醒并拒绝仍在等待槽位的发布者。设置 `shutdown_timeout_s` 后，
 `stop()` 会先等待在途 publish 和正在执行的 handler 完成，超时后再取消并关闭；
-未设置时保持立即取消的旧行为。
+未设置时保持立即取消的旧行为。连接状态可观测：`is_connected`、
+`connection_state`（`stopped`/`connecting`/`connected`/`stopping`）、
+`reconnect_count`（自 `start()` 起累计的成功重连）、`last_error`（初始建连失败、
+对端 EOF 或捕获的传输错误，成功建连后清空）。
 
 以最简的 `InMemoryEventBus` 为例：
 

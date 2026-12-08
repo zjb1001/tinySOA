@@ -1,25 +1,22 @@
 """Interceptor construction and one custom interceptor.
 
-The framework exposes interceptor classes but no name-to-class registry, so the
-app maps the ``interceptors[].type`` strings from configuration here.
+Built-in types are resolved by the framework registry; the app only keeps its
+audit interceptor and the observability gating/bundle bookkeeping.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 from tinysoa.config import Config
-from tinysoa.core.errors import ValidationError
+from tinysoa.obs.interceptors import MetricsInterceptor, TracingInterceptor
 from tinysoa.obs.metrics import MetricsCollector
-from tinysoa.obs.tracing import TracingInterceptor
-from tinysoa.spi.interceptor import (
-    Interceptor,
-    InvocationContext,
-    Invoker,
-    LoggingInterceptor,
-    MetricsInterceptor,
+from tinysoa.runtime.interceptor_registry import (
+    InterceptorResources,
+    default_registry,
 )
+from tinysoa.spi.interceptor import Interceptor, InvocationContext, Invoker
 
 
 class AuditInterceptor(Interceptor):
@@ -70,19 +67,13 @@ class InterceptorBundle:
     metrics: Optional[MetricsInterceptor] = None
 
 
-def _priority(options: Any, default: int) -> int:
-    raw = options.get("priority", default)
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise ValidationError("interceptor priority must be an integer")
-    return raw
-
-
 def build_interceptors(
     config: Config, collector: MetricsCollector
 ) -> InterceptorBundle:
     """Instantiate the configured interceptors in declaration order."""
     bundle = InterceptorBundle()
     built: List[Interceptor] = []
+    resources = InterceptorResources(metrics=collector)
 
     for entry in config.interceptors:
         kind = entry.type.lower().strip()
@@ -90,24 +81,18 @@ def build_interceptors(
             audit = AuditInterceptor()
             bundle.audit = audit
             built.append(audit)
-        elif kind == "logging":
-            built.append(LoggingInterceptor(priority=_priority(entry.options, 10)))
-        elif kind == "metrics":
-            if not config.observability.enable_metrics:
-                continue
-            metrics = MetricsInterceptor(
-                priority=_priority(entry.options, 20), collector=collector
-            )
-            bundle.metrics = metrics
-            built.append(metrics)
-        elif kind == "tracing":
-            if not config.observability.enable_tracing:
-                continue
-            tracing = TracingInterceptor(priority=_priority(entry.options, 15))
-            bundle.tracing = tracing
-            built.append(tracing)
-        else:
-            raise ValidationError(f"Unknown interceptor type: {entry.type!r}")
+            continue
+        if kind == "metrics" and not config.observability.enable_metrics:
+            continue
+        if kind == "tracing" and not config.observability.enable_tracing:
+            continue
+
+        interceptor = default_registry.build((entry,), resources=resources)[0]
+        if isinstance(interceptor, MetricsInterceptor):
+            bundle.metrics = interceptor
+        elif isinstance(interceptor, TracingInterceptor):
+            bundle.tracing = interceptor
+        built.append(interceptor)
 
     bundle.interceptors = tuple(built)
     return bundle

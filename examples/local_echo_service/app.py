@@ -25,18 +25,14 @@ from typing import Any, Awaitable, Callable
 
 from tinysoa.core.model import Endpoint, Event, Message, Method, Protocol, Service
 from tinysoa.eventbus import EventMessage, InMemoryEventBus
+from tinysoa.obs.interceptors import LoggingInterceptor, MetricsInterceptor
 from tinysoa.obs.tracing import TracingInterceptor
 from tinysoa.policies.circuit_breaker import CircuitBreaker
 from tinysoa.policies.retry import RetryPolicy, exponential_backoff
 from tinysoa.policies.timeout import TimeoutPolicy
 from tinysoa.runtime.container import Container
 from tinysoa.runtime.lifecycle import LifecycleManager
-from tinysoa.spi.interceptor import (
-    InterceptorChain,
-    InvocationContext,
-    LoggingInterceptor,
-    MetricsInterceptor,
-)
+from tinysoa.spi.interceptor import InterceptorChain, InvocationContext
 
 logger = logging.getLogger("tinysoa.example.echo")
 

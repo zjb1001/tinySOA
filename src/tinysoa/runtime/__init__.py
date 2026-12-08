@@ -4,6 +4,12 @@ from .container import Container
 from .coordinator import DependencyCoordinator
 from .dependency import DependencyResolver
 from .health_monitor import HealthMonitor
+from .interceptor_registry import (
+    InterceptorRegistry,
+    InterceptorResources,
+    build_interceptors,
+    default_registry,
+)
 from .internal_events import (
     InternalEvent,
     InternalEventDispatcher,
@@ -31,6 +37,8 @@ __all__ = [
     "HealthCheckResult",
     "HealthMonitor",
     "HealthStatus",
+    "InterceptorRegistry",
+    "InterceptorResources",
     "InternalEvent",
     "InternalEventDispatcher",
     "InternalEventType",
@@ -41,4 +49,6 @@ __all__ = [
     "LocalServiceRegistry",
     "ServiceProxy",
     "ServiceProxyConfig",
+    "build_interceptors",
+    "default_registry",
 ]

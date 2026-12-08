@@ -69,7 +69,7 @@ audit         : 12 line(s)
 | `main.py` | CLI、场景执行、汇总输出 | `ConfigLoader`、`asyncio.run` |
 | `common/runtime.py` | 应用组合根 | `Container`、`LifecycleManager`、`start_services`、`InternalEventDispatcher`、`HealthMonitor`、`create_event_bus`、`LocalServiceRegistry`、`ServiceProxy.for_local` |
 | `common/broker.py` | 配置驱动启动内置 TCP broker（仅验证用） | `TCPEventBusBroker` |
-| `common/interceptors.py` | 自定义 `AuditInterceptor` + 按配置建链 | `Interceptor`、`MetricsInterceptor`、`TracingInterceptor`、`LoggingInterceptor` |
+| `common/interceptors.py` | 自定义 `AuditInterceptor` + 委托框架注册表按配置建链 | `Interceptor`、`InterceptorRegistry`、`MetricsInterceptor`、`TracingInterceptor` |
 | `common/settings.py` | 类型化 `Config.custom`、总线工厂参数 | `EventBusConfig`、`TopicBinding` |
 | `services/inventory.py` | 库存预留/释放，业务拒绝返回结果 | `@Service`、`@rpc` |
 | `services/payment.py` | 支付扣款，可注入瞬时失败/延迟 | `@Service`、`@rpc` |
@@ -180,7 +180,7 @@ tracing（trace/span 数）、audit 行、健康事实和控制面事件。`--js
 | `logging.level/output` | 日志级别与目标 | `--json` 时强制 stderr |
 | `observability.enable_metrics/enable_tracing` | 是否启用对应拦截器 | tracing=true 时 schema 要求 `tracing_endpoint` |
 | `client.timeout_ms/retries` | 代理超时/重试 | `retries` 只用于支付代理；外层订单超时可能因补偿预算而放大 |
-| `interceptors[]` | 拦截器类型与 priority | 支持 `audit` / `logging` / `metrics` / `tracing` |
+| `interceptors[]` | 拦截器类型与 priority | 框架注册表支持 `auth` / `logging` / `metrics` / `tracing`；应用额外支持 `audit` |
 | `custom.catalog` | SKU 价格与库存 | 应用侧校验 |
 | `custom.payment` | 故障注入 | `fail_first_attempts` / `latency_ms` / `timeout_ms`（可选；默认由 `client.timeout_ms` 与 retries 推导内层超时） |
 | `custom.eventbus` | 传输选择 | `kind` + `options` + `bindings`（SOME/IP）；`auto_start_broker` 仅验证用 |

@@ -6,38 +6,24 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .interceptor import (
-        AuthInterceptor,
-        Interceptor,
-        InterceptorChain,
-        InvocationContext,
-        Invoker,
-        LoggingInterceptor,
-        MetricsInterceptor,
-    )
+    from .interceptor import Interceptor, InterceptorChain, InvocationContext, Invoker
     from .plugin import Plugin, PluginLifecycle, PluginManager
 
 __all__ = [
-    "AuthInterceptor",
     "Interceptor",
     "InterceptorChain",
     "InvocationContext",
     "Invoker",
-    "LoggingInterceptor",
-    "MetricsInterceptor",
     "Plugin",
     "PluginLifecycle",
     "PluginManager",
 ]
 
 _LAZY_IMPORTS = {
-    "AuthInterceptor": (".interceptor", "AuthInterceptor"),
     "Interceptor": (".interceptor", "Interceptor"),
     "InterceptorChain": (".interceptor", "InterceptorChain"),
     "InvocationContext": (".interceptor", "InvocationContext"),
     "Invoker": (".interceptor", "Invoker"),
-    "LoggingInterceptor": (".interceptor", "LoggingInterceptor"),
-    "MetricsInterceptor": (".interceptor", "MetricsInterceptor"),
     "Plugin": (".plugin", "Plugin"),
     "PluginLifecycle": (".plugin", "PluginLifecycle"),
     "PluginManager": (".plugin", "PluginManager"),
